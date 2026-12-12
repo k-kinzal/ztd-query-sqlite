@@ -282,17 +282,27 @@ final class InsertMutationResolverTest extends TestCase
         $insert = AnalyzedSql::statement("INSERT INTO users (id, name) VALUES (1, 'b') ON CONFLICT (NAME) DO NOTHING")->writeClauses()[0];
         self::assertInstanceOf(InsertClause::class, $insert);
 
-        self::assertSame(['PRIMARY' => ['name']], (new InsertMutationResolver($registry))->candidateKeys($insert, 'users')?->keys());
+        self::assertSame(['conflict_target' => ['name']], (new InsertMutationResolver($registry))->candidateKeys($insert, 'users')?->keys());
     }
 
-    public function testCandidateKeysPrefersTheKeysTheTableDeclares(): void
+    public function testCandidateKeysAreLimitedToTheKeyTheConflictTargetNames(): void
     {
         $registry = new TableDefinitionRegistry();
-        $registry->register('users', new TableDefinition(['id', 'name'], [], ['id'], [], []));
-        $insert = AnalyzedSql::statement("INSERT INTO users (id, name) VALUES (1, 'b') ON CONFLICT (name) DO NOTHING")->writeClauses()[0];
+        $registry->register('users', new TableDefinition(['id', 'name'], [], ['id'], [], ['name_UNIQUE' => ['name']]));
+        $insert = AnalyzedSql::statement("INSERT INTO users (id, name) VALUES (1, 'b') ON CONFLICT (Name) DO NOTHING")->writeClauses()[0];
         self::assertInstanceOf(InsertClause::class, $insert);
 
-        self::assertSame(['PRIMARY' => ['id']], (new InsertMutationResolver($registry))->candidateKeys($insert, 'users')?->keys());
+        self::assertSame(['name_UNIQUE' => ['name']], (new InsertMutationResolver($registry))->candidateKeys($insert, 'users')?->keys());
+    }
+
+    public function testCandidateKeysWithoutAConflictTargetAreEveryKeyTheTableDeclares(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('users', new TableDefinition(['id', 'name'], [], ['id'], [], ['name_UNIQUE' => ['name']]));
+        $insert = AnalyzedSql::statement("INSERT INTO users (id, name) VALUES (1, 'b') ON CONFLICT DO NOTHING")->writeClauses()[0];
+        self::assertInstanceOf(InsertClause::class, $insert);
+
+        self::assertSame(['PRIMARY' => ['id'], 'name_UNIQUE' => ['name']], (new InsertMutationResolver($registry))->candidateKeys($insert, 'users')?->keys());
     }
 
     public function testReadRequiresAnExpressionTheShadowCanEvaluateUnlessTheDatabaseEvaluatesIt(): void

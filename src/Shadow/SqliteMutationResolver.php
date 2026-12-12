@@ -15,6 +15,7 @@ use ZtdQuery\Platform\SchemaParser;
 use ZtdQuery\Platform\Sqlite\Sql\Analysis\SqliteStatementAnalyzer;
 use ZtdQuery\Rewrite\QueryKind;
 use ZtdQuery\Schema\TableDefinitionRegistry;
+use ZtdQuery\Shadow\Mutation\Row\UpdateConflictAction;
 use ZtdQuery\Shadow\Mutation\ShadowMutation;
 use ZtdQuery\Shadow\ShadowStore;
 
@@ -70,7 +71,7 @@ final class SqliteMutationResolver
 
         return match (true) {
             $write instanceof InsertClause => (new Resolution\InsertMutationResolver($this->registry))->resolveInsert($statement, $write, $sql),
-            $write instanceof UpdateClause => (new Resolution\RowMutationResolver($this->registry, $this->shadowStore))->resolveUpdate($write->targets[0], $sql),
+            $write instanceof UpdateClause => (new Resolution\RowMutationResolver($this->registry, $this->shadowStore))->resolveUpdate($write->targets[0], $sql, $this->conflictAction($statement)),
             $write instanceof DeleteClause => (new Resolution\RowMutationResolver($this->registry, $this->shadowStore))->resolveDelete($write->targets[0], $sql),
             $effect === null => null,
             $statement->kind() === StatementKind::CreateTable => $tables->resolveCreateTable($effect, $sql),
@@ -78,5 +79,30 @@ final class SqliteMutationResolver
             $statement->kind() === StatementKind::AlterTable => $tables->resolveAlterTable($statement, $effect, $sql),
             default => null,
         };
+    }
+
+    /**
+     * Reads what an `UPDATE OR ...` asks to be done with a row the table would not accept.
+     *
+     * `OR IGNORE` leaves the row as it was and `OR REPLACE` deletes the rows it collides with. `OR ABORT`, `OR FAIL`
+     * and `OR ROLLBACK`, like no clause at all, refuse the statement; ZTD takes every such statement back whole,
+     * though SQLite keeps the rows `OR FAIL` changed before the failing one and `OR ROLLBACK` ends the transaction.
+     */
+    public function conflictAction(Statement $statement): UpdateConflictAction
+    {
+        foreach ($statement->tree()->find('orconf') as $clause) {
+            foreach ($clause->tokens() as $token) {
+                $action = match (strtoupper($token->text)) {
+                    'IGNORE' => UpdateConflictAction::Ignore,
+                    'REPLACE' => UpdateConflictAction::Replace,
+                    default => null,
+                };
+                if ($action !== null) {
+                    return $action;
+                }
+            }
+        }
+
+        return UpdateConflictAction::Abort;
     }
 }

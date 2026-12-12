@@ -64,8 +64,9 @@ final class InsertMutationResolver
     /**
      * Resolves ON CONFLICT DO NOTHING into an ignoring insert and DO UPDATE into an upsert.
      *
-     * The database evaluates the DO UPDATE side whenever the table has a key to find the conflicting row by: the
-     * keys the table declares, or the conflict target the statement names.
+     * The database evaluates the DO UPDATE side whenever the table has a key to find the conflicting row by: the key
+     * the conflict target names, or every key the table declares. Inserted and updated rows are checked against
+     * every constraint the table declares, so a row colliding on a key the target does not name is refused.
      *
      * @throws UnsupportedSqlException
      */
@@ -76,7 +77,7 @@ final class InsertMutationResolver
         $primaryKeys = $definition !== null ? $definition->primaryKeys : [];
         $candidateKeys = $this->candidateKeys($insert, $tableName);
         if ($upsert === null || $upsert->action === UpsertAction::DoNothing || $upsert->assignments === []) {
-            return new InsertMutation($tableName, $primaryKeys, true, candidateKeys: $candidateKeys);
+            return new InsertMutation($tableName, $primaryKeys, true, $definition, $sql, true, $candidateKeys);
         }
         $databaseEvaluated = $candidateKeys !== null && $candidateKeys->keys() !== [];
         $expressions = new UpsertExpressions($statement, $tableName, $sql);
@@ -104,24 +105,24 @@ final class InsertMutationResolver
             databaseEvaluated: $databaseEvaluated,
             updateSqlValues: $sqlValues,
             updateSqlPredicate: $predicate,
+            tableDefinition: $definition,
+            sql: $sql,
         );
     }
 
     /**
-     * Returns the keys a conflict is found by: the table's, or else the conflict target of the statement.
+     * Returns the keys a conflict is found by: those the conflict target names, or every key the table declares
+     * when it names none.
      */
     public function candidateKeys(InsertClause $insert, string $tableName): ?CandidateKeySet
     {
         $declared = $this->registry->get($tableName)?->candidateKeys();
-        if ($declared !== null && $declared->keys() !== []) {
-            return $declared;
-        }
-        $target = $insert->upsert->conflictColumns ?? [];
+        $target = array_map(fn (string $column): string => $this->columnName($tableName, $column), $insert->upsert->conflictColumns ?? []);
         if ($target === []) {
             return $declared;
         }
 
-        return CandidateKeySet::fromSchema(array_map(fn (string $column): string => $this->columnName($tableName, $column), $target));
+        return new CandidateKeySet((new ConflictTargetKeys())->of($declared?->keys() ?? [], $target));
     }
 
     /**

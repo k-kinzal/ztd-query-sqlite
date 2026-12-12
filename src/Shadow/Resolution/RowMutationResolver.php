@@ -9,6 +9,7 @@ use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\Mutation\Row\DeleteMutation;
+use ZtdQuery\Shadow\Mutation\Row\UpdateConflictAction;
 use ZtdQuery\Shadow\Mutation\Row\UpdateMutation;
 use ZtdQuery\Shadow\Mutation\ShadowMutation;
 use ZtdQuery\Shadow\ShadowStore;
@@ -33,14 +34,18 @@ final class RowMutationResolver
     /**
      * Resolves the mutation of an UPDATE of the target.
      *
+     * Every row is checked against the constraints the table declares as it is written, and a row the table would
+     * not accept is dealt with as the statement's `OR` clause asks.
+     *
      * @throws UnknownSchemaException When the session knows nothing of the target.
      * @throws UnsupportedSqlException When the target was dropped in this session.
      */
-    public function resolveUpdate(TableReference $target, string $sql): ShadowMutation
+    public function resolveUpdate(TableReference $target, string $sql, UpdateConflictAction $onConflict = UpdateConflictAction::Abort): ShadowMutation
     {
         $tableName = $this->target($target, $sql);
+        $definition = $this->registry->get($tableName);
 
-        return new UpdateMutation($tableName, $this->registry->get($tableName)->primaryKeys ?? []);
+        return new UpdateMutation($tableName, $definition->primaryKeys ?? [], $definition, $sql, true, $onConflict);
     }
 
     /**

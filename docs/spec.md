@@ -575,6 +575,25 @@ The original `CREATE TABLE` SQL is stored directly in `sqlite_master.sql`, so no
 
 ---
 
+### Constraint Checks
+
+The database only runs the SELECT a write is turned into, so ZTD checks the rows that SELECT produces against the constraints the table declares before it keeps them.
+
+| Statement | Checks | Refusal |
+|-----------|--------|---------|
+| `INSERT` | NOT NULL, primary key and every UNIQUE constraint | `NotNullViolationException`, `DuplicateKeyException` |
+| `UPDATE` | NOT NULL, primary key and every UNIQUE constraint, row by row | `NotNullViolationException`, `DuplicateKeyException` |
+| `ON CONFLICT (target) DO NOTHING` | A row conflicting on the target is skipped; NOT NULL and every other key still apply | `NotNullViolationException`, `DuplicateKeyException` |
+| `ON CONFLICT (target) DO UPDATE` | A row that conflicts on nothing the target names is inserted and checked like an `INSERT`; the updated row must not repeat any key another row holds | `NotNullViolationException`, `DuplicateKeyException` |
+| `UPDATE OR IGNORE` | A row that breaks any of these is left unchanged and not counted | - |
+| `UPDATE OR REPLACE` | The rows a row would collide with on a key are deleted; a NULL in a NOT NULL column without a default is refused, and one with a default is unsupported | `NotNullViolationException`, `UnsupportedSqlException` |
+
+The conflict target picks the one key a conflict is resolved on; a row colliding on any other key is refused, as SQLite refuses it. `OR ABORT`, `OR FAIL` and `OR ROLLBACK` refuse the statement and leave every row as it was, though SQLite keeps the rows `OR FAIL` changed before the failing one. A rowid table takes NULL in its primary key, except in the rowid alias (`INTEGER PRIMARY KEY`); a `WITHOUT ROWID` table takes none.
+
+An `UPDATE` is checked row by row, in the order the rows are read back, as SQLite checks it: each row is compared with the table as the rows before it left it, so `UPDATE t SET id = id + 1` is refused when a row takes a key that a later row still holds, while `UPDATE t SET id = id - 1` is accepted. The row being updated is found by the key it had, so it never collides with itself. A refused statement leaves every row as it was.
+
+---
+
 ## Unsupported SQL Handling
 
 When an unsupported SQL statement is executed, behavior depends on configuration.

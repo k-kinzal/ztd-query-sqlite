@@ -22,6 +22,7 @@ use ZtdQuery\Platform\Sqlite\Rewrite\Shadow\ShadowEdits;
 use ZtdQuery\Platform\Sqlite\Rewrite\Shadow\ShadowedStatement;
 use ZtdQuery\Platform\Sqlite\Rewrite\Shadow\ShadowRelations;
 use ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\AlterTableMutation;
+use ZtdQuery\Platform\Sqlite\Shadow\Resolution\ConflictTargetKeys;
 use ZtdQuery\Platform\Sqlite\Shadow\SqliteMutationResolver;
 use ZtdQuery\Platform\Sqlite\Sql\Analysis\SourceText;
 use ZtdQuery\Platform\Sqlite\Sql\Analysis\SqliteStatementAnalyzer;
@@ -161,10 +162,8 @@ final class StatementRewriter
         }
         $table = $relations->name($insert->target->name->name) ?? $insert->target->name->name;
         $relation = $relations->get($table);
-        $keys = $relation === null || isset($relation['viewSql']) ? [] : array_values($relation['candidateKeys'] ?? []);
-        if ($keys === [] && $insert->upsert->conflictColumns !== []) {
-            $keys = [$insert->upsert->conflictColumns];
-        }
+        $declared = $relation === null || isset($relation['viewSql']) ? [] : ($relation['candidateKeys'] ?? []);
+        $keys = array_values((new ConflictTargetKeys())->of($declared, $insert->upsert->conflictColumns));
 
         return (new Projection\UpsertProjection($statement, $source))->of(
             $select,

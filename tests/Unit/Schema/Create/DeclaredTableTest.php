@@ -56,7 +56,7 @@ final class DeclaredTableTest extends TestCase
     {
         yield 'rowid alias' => ['CREATE TABLE t (id integer PRIMARY KEY)', ['id' => IdentityGenerationStrategy::MaxValue]];
         yield 'not exactly INTEGER' => ['CREATE TABLE t (id INT PRIMARY KEY)', []];
-        yield 'composite key' => ['CREATE TABLE t (a INTEGER, b INTEGER, PRIMARY KEY (a, b))', []];
+        yield 'composite key' => ['CREATE TABLE t (a INT, b TEXT, PRIMARY KEY (a, b))', []];
         yield 'without rowid' => ['CREATE TABLE t (id INTEGER PRIMARY KEY) WITHOUT ROWID', []];
     }
 
@@ -95,5 +95,52 @@ final class DeclaredTableTest extends TestCase
         self::assertSame(ReferentialAction::SetDefault, DeclaredTable::action(DeclaredAction::SetDefault));
         self::assertSame(ReferentialAction::NoAction, DeclaredTable::action(DeclaredAction::NoAction));
         self::assertSame(ReferentialAction::NoAction, DeclaredTable::action(null));
+    }
+
+    /**
+     * @return iterable<string, array{string, list<string>}>
+     */
+    public static function providerPrimaryKeyNullability(): iterable
+    {
+        yield 'a rowid table takes null in its primary key' => ['CREATE TABLE t (id INT PRIMARY KEY, name TEXT)', []];
+        yield 'a composite key of a rowid table takes null too' => ['CREATE TABLE t (a INT, b TEXT, PRIMARY KEY (a, b))', []];
+        yield 'the rowid alias takes none' => ['CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT)', ['id']];
+        yield 'a WITHOUT ROWID table takes none' => ['CREATE TABLE t (id INT PRIMARY KEY, name TEXT) WITHOUT ROWID', ['id']];
+        yield 'a STRICT table takes none' => ['CREATE TABLE t (id INT PRIMARY KEY, name TEXT) STRICT', ['id']];
+    }
+
+    /**
+     * @param list<string> $expected
+     */
+    #[DataProvider('providerPrimaryKeyNullability')]
+    public function testDefinitionLeavesAPrimaryKeyNullableWhereSqliteDoes(string $sql, array $expected): void
+    {
+        $statement = AnalyzedSql::statement($sql);
+
+        self::assertSame($expected, (new DeclaredTable())->definition($statement->declarations()[0], $statement)?->notNullColumns);
+    }
+
+    public function testPrimaryKeyRejectsNullOnlyForTheRowidAliasStrictAndWithoutRowidTables(): void
+    {
+        $rowid = AnalyzedSql::statement('CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT)')->declarations()[0];
+        $withoutRowid = AnalyzedSql::statement('CREATE TABLE t (id TEXT PRIMARY KEY, name TEXT) WITHOUT ROWID')->declarations()[0];
+        $table = new DeclaredTable();
+
+        self::assertTrue($table->primaryKeyRejectsNull($rowid, 'id', 'INTEGER'));
+        self::assertFalse($table->primaryKeyRejectsNull($rowid, 'id', 'INT'));
+        self::assertFalse($table->primaryKeyRejectsNull($rowid, 'name', 'TEXT'));
+        self::assertTrue($table->primaryKeyRejectsNull($withoutRowid, 'id', 'TEXT'));
+        self::assertTrue($table->primaryKeyRejectsNull($rowid, 'id', 'INT', true));
+        self::assertFalse($table->primaryKeyRejectsNull($rowid, 'name', 'TEXT', true));
+    }
+
+    public function testIsStrictReadsTheStrictTableOption(): void
+    {
+        $table = new DeclaredTable();
+
+        self::assertTrue($table->isStrict(AnalyzedSql::statement('CREATE TABLE t (id INT PRIMARY KEY) STRICT')));
+        self::assertTrue($table->isStrict(AnalyzedSql::statement('CREATE TABLE t (id INT PRIMARY KEY) WITHOUT ROWID, strict')));
+        self::assertFalse($table->isStrict(AnalyzedSql::statement('CREATE TABLE t (id INT PRIMARY KEY) WITHOUT ROWID')));
+        self::assertFalse($table->isStrict(AnalyzedSql::statement('CREATE TABLE strict (id INT PRIMARY KEY)')));
     }
 }

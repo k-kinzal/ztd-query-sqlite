@@ -42,6 +42,7 @@ final class DeclaredTable
         $defaults = [];
         $generated = [];
         $columnUnique = [];
+        $strict = $this->isStrict($statement);
         foreach ($declaration->columns as $column) {
             $columns[] = $column->name;
             $declared = $column->type->declaredType;
@@ -49,7 +50,7 @@ final class DeclaredTable
                 $types[$column->name] = $declared;
                 $typed[$column->name] = (new SqliteColumnTypeMapper())->map($declared);
             }
-            if ($column->nullability === Nullability::NonNull || in_array($column->name, $declaration->primaryKey, true)) {
+            if ($column->nullability === Nullability::NonNull || $this->primaryKeyRejectsNull($declaration, $column->name, $declared, $strict)) {
                 $notNull[] = $column->name;
             }
             if ($column->defaultSpan !== null) {
@@ -102,6 +103,39 @@ final class DeclaredTable
         }
 
         return $constraints;
+    }
+
+    /**
+     * Tells whether a column of the primary key refuses null.
+     *
+     * SQLite lets a rowid table hold null in its primary key, a long-standing quirk it keeps for compatibility; only
+     * a `STRICT` table, a `WITHOUT ROWID` table and the rowid alias, a lone `INTEGER PRIMARY KEY`, refuse it.
+     */
+    public function primaryKeyRejectsNull(TableDeclaration $declaration, string $column, ?string $declared, bool $strict = false): bool
+    {
+        if (!in_array($column, $declaration->primaryKey, true)) {
+            return false;
+        }
+
+        return $strict
+            || $declaration->implicitColumns === []
+            || (count($declaration->primaryKey) === 1 && strcasecmp($declared ?? '', 'INTEGER') === 0);
+    }
+
+    /**
+     * Tells whether the statement declares a `STRICT` table.
+     */
+    public function isStrict(Statement $statement): bool
+    {
+        foreach ($statement->tree()->find('table_option') as $option) {
+            foreach ($option->tokens() as $token) {
+                if (strcasecmp($token->text, 'STRICT') === 0) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**

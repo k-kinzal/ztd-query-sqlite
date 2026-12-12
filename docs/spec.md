@@ -665,9 +665,9 @@ The database only runs the SELECT a write is turned into, so ZTD checks the rows
 | `UPDATE OR IGNORE` | A row that breaks any of these is left unchanged and not counted | - |
 | `UPDATE OR REPLACE` | The rows a row would collide with on a key are deleted; a NULL in a NOT NULL column without a default is refused, and one with a default is unsupported | `NotNullViolationException`, `UnsupportedSqlException` |
 
-The conflict target picks the one key a conflict is resolved on; a row colliding on any other key is refused, as SQLite refuses it. `OR ABORT`, `OR FAIL` and `OR ROLLBACK` refuse the statement and leave every row as it was, though SQLite keeps the rows `OR FAIL` changed before the failing one. A rowid table takes NULL in its primary key, except in the rowid alias (`INTEGER PRIMARY KEY`); a `WITHOUT ROWID` table takes none.
+The conflict target picks the one key a conflict is resolved on; a row colliding on any other key is refused, as SQLite refuses it. `OR ABORT`, `OR FAIL` and `OR ROLLBACK` refuse the statement and leave every row as it was, though SQLite keeps the rows `OR FAIL` changed before the failing one. Which primary keys take NULL is described in [Primary Keys and NULL](#primary-keys-and-null).
 
-An `UPDATE` is checked row by row, in the order the rows are read back, as SQLite checks it: each row is compared with the table as the rows before it left it, so `UPDATE t SET id = id + 1` is refused when a row takes a key that a later row still holds, while `UPDATE t SET id = id - 1` is accepted. The row being updated is found by the key it had, so it never collides with itself. A refused statement leaves every row as it was.
+An `UPDATE` is checked row by row, in the order the rows are read back, as SQLite checks it: each row is compared with the table as the rows before it left it, so `UPDATE t SET id = id + 1` is refused when a row takes a key that a later row still holds, while `UPDATE t SET id = id - 1` is accepted. The row being updated is found by the row key it had, so it never collides with itself. A refused statement leaves every row as it was.
 
 ---
 

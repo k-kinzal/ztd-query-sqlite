@@ -31,7 +31,7 @@ final class TableContextBuilderTest extends TestCase
         self::assertSame([['id' => 1]], $context['known']['rows'] ?? null);
         self::assertSame(['a', 'b'], $context['inferred']['columns'] ?? null);
         self::assertSame([], $context['empty']['rows'] ?? null);
-        self::assertSame([], $context['removed']['rows'] ?? null);
+        self::assertArrayNotHasKey('removed', $context);
         self::assertSame('SELECT * FROM known', $context['visible']['viewSql'] ?? null);
     }
 

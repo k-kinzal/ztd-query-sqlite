@@ -528,6 +528,12 @@ SQLite errors are classified using error codes and message patterns:
 | DROP TABLE unknown_table | ZTD | `UnknownSchemaException` |
 | ALTER TABLE unknown_table | ZTD | `UnknownSchemaException` |
 
+An `INSERT` into a table the session does not know is reported as `UnknownSchemaException` and handled as configured by `unknownSchemaBehavior`, also in a session that knows no table yet: passed through, SQLite refuses it itself (`no such table`). ZTD never simulates rows into a table nothing declared.
+
+#### Dropped Table
+
+A table dropped or renamed in the session is gone for the session under its old name, whatever the physical database still holds under it. A statement that reads or writes it (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, also through a join or a subquery) is refused whatever `unknownSchemaBehavior` says, as SQLite refuses a table that does not exist: `no such table: <name>` (SQLSTATE `HY000`, result code 1). The refusal is a `RemovedTableException`, which carries the SQLSTATE and the result code. A later `CREATE TABLE` of the name creates an empty table.
+
 #### Table/Column Already Exists
 
 | Operation | Detection | Behavior |

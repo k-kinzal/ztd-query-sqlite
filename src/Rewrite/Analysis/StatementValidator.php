@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ZtdQuery\Platform\Sqlite\Rewrite\Analysis;
 
 use SqlSemantics\Binding\TableResolutionKind;
+use SqlSemantics\Clause\InsertClause;
 use SqlSemantics\Diagnostic\Diagnostic;
 use SqlSemantics\Diagnostic\DiagnosticCode;
 use SqlSemantics\Diagnostic\DiagnosticSeverity;
@@ -37,6 +38,28 @@ final class StatementValidator
         foreach ($this->errors($statement) as $error) {
             if ($error->code === DiagnosticCode::UnknownTable) {
                 throw new UnknownSchemaException($sql, $this->missingTable($statement), 'table');
+            }
+        }
+    }
+
+    /**
+     * Refuses an INSERT into a table the session does not know, under the unknown-schema policy, where the
+     * analysis cannot tell.
+     *
+     * A session that knows no relation gives an open context, in which every name is taken to exist, so the
+     * analysis reports no unknown table there. It holds no table at all, though, so every insert is into a table
+     * it does not know, and the database refuses one whatever its form: with the policy to pass it through, the
+     * database refuses it itself. Where the session knows its relations, assertValid() reports the unknown target.
+     *
+     * @param bool $knowsRelations Whether the session knows any relation, as {@see SessionCatalog::knowsRelations()} says
+     *
+     * @throws UnknownSchemaException When the statement inserts into a table in a session that knows none.
+     */
+    public function assertInsertable(Statement $statement, string $sql, bool $knowsRelations): void
+    {
+        foreach ($statement->writeClauses() as $clause) {
+            if ($clause instanceof InsertClause && !$knowsRelations) {
+                throw new UnknownSchemaException($sql, $clause->target->name->name, 'table');
             }
         }
     }

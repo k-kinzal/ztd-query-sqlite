@@ -74,9 +74,6 @@ final class TableContextBuilder
 
             $context[$tableName] = self::contextFromDefinition($definition, []);
         }
-        foreach ($this->registry->getAllRemoved() as $tableName => $definition) {
-            $context[$tableName] = self::contextFromDefinition($definition, []);
-        }
 
         foreach ($this->views->orderedDefinitions() as $viewName => $definition) {
             if (isset($context[$viewName])) {

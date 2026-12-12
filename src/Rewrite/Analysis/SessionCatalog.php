@@ -52,7 +52,7 @@ final class SessionCatalog
         }
         $declarations = new TableDeclarations();
         $tables = [];
-        foreach ([...$this->registry->getAll(), ...$this->registry->getAllRemoved()] as $name => $definition) {
+        foreach ($this->registry->getAll() as $name => $definition) {
             $tables[strtolower($name)] ??= $declarations->fromDefinition($name, $definition);
         }
         foreach ($this->shadowStore->getAll() as $name => $rows) {

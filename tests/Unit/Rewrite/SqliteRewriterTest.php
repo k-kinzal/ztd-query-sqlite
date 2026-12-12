@@ -6,7 +6,9 @@ namespace Tests\Unit\Rewrite;
 
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
+use ZtdQuery\Exception\RemovedTableException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\Sqlite\Rewrite\SqliteQueryGuard;
@@ -567,17 +569,48 @@ final class SqliteRewriterTest extends \PHPUnit\Framework\TestCase
         self::assertStringContainsString('SELECT "id", "name", 7 AS "age" FROM "people"', $plan->sql());
     }
 
-    public function testRemovedTableIsShadowedInsteadOfFallingThrough(): void
+    #[TestWith(['SELECT id, name FROM people', 'people'])]
+    #[TestWith(['SELECT id, name FROM PEOPLE', 'PEOPLE'])]
+    #[TestWith(['SELECT id, name FROM main.people', 'main.people'])]
+    #[TestWith(["INSERT INTO people (id, name) VALUES (1, 'a')", 'people'])]
+    #[TestWith(['INSERT INTO pets SELECT id FROM people', 'people'])]
+    #[TestWith(["UPDATE people SET name = 'b'", 'people'])]
+    #[TestWith(['DELETE FROM people', 'people'])]
+    public function testRemovedTableIsRefusedAsSqliteRefusesAMissingTable(string $sql, string $named): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('people', new TableDefinition(['id', 'name'], ['id' => 'INTEGER', 'name' => 'TEXT'], ['id'], [], []));
+        $registry->register('pets', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
+        $registry->markRemoved('people');
+        $rewriter = new SqliteRewriter(new ShadowStore(), $registry, new SqliteSchemaParser());
+
+        $this->expectException(RemovedTableException::class);
+        $this->expectExceptionMessage('no such table: ' . $named);
+
+        $rewriter->rewrite($sql);
+    }
+
+    public function testRemovedTableInASessionThatKnowsNothingElseIsRefused(): void
     {
         $registry = new TableDefinitionRegistry();
         $registry->register('people', new TableDefinition(['id', 'name'], ['id' => 'INTEGER', 'name' => 'TEXT'], ['id'], [], []));
         $registry->markRemoved('people');
-        $rewriterStore = new ShadowStore();
-        $rewriterRegistry = $registry;
-        $rewriter = new SqliteRewriter($rewriterStore, $rewriterRegistry, new SqliteSchemaParser());
-        $plan = $rewriter->rewrite('SELECT id, name FROM people');
-        self::assertStringContainsString('WITH "people" AS', $plan->sql());
-        self::assertStringContainsString('WHERE 0', $plan->sql());
+        $rewriter = new SqliteRewriter(new ShadowStore(), $registry, new SqliteSchemaParser());
+
+        $this->expectException(RemovedTableException::class);
+        $this->expectExceptionMessage('no such table: people');
+
+        $rewriter->rewrite('SELECT id, name FROM people');
+    }
+
+    public function testInsertInASessionThatKnowsNoRelationIsAnUnknownTable(): void
+    {
+        $rewriter = new SqliteRewriter(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
+
+        $this->expectException(UnknownSchemaException::class);
+        $this->expectExceptionMessage('Unknown table: nosuch');
+
+        $rewriter->rewrite("INSERT INTO nosuch (id, name) VALUES (1, 'Alice')");
     }
 
     public function testRewriteMultipleEmptyThrows(): void

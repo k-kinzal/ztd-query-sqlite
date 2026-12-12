@@ -5,16 +5,7 @@ declare(strict_types=1);
 namespace Bench;
 
 use PhpBench\Attributes as Benchmark;
-use ZtdQuery\Platform\Sqlite\Rewrite\SqliteQueryGuard;
 use ZtdQuery\Platform\Sqlite\Rewrite\SqliteRewriter;
-use ZtdQuery\Platform\Sqlite\Rewrite\Transformer\DeleteTransformer;
-use ZtdQuery\Platform\Sqlite\Rewrite\Transformer\InsertTransformer;
-use ZtdQuery\Platform\Sqlite\Rewrite\Transformer\SelectTransformer;
-use ZtdQuery\Platform\Sqlite\Rewrite\Transformer\SqliteTransformer;
-use ZtdQuery\Platform\Sqlite\Rewrite\Transformer\UpdateTransformer;
-use ZtdQuery\Platform\Sqlite\Schema\SqliteSchemaParser;
-use ZtdQuery\Platform\Sqlite\Shadow\SqliteMutationResolver;
-use ZtdQuery\Platform\Sqlite\Sql\SqliteParser;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\ShadowStore;
@@ -48,29 +39,7 @@ final class RewriterBench
             ),
         );
 
-        $parser = new SqliteParser();
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $transformer = new SqliteTransformer(
-            $parser,
-            $selectTransformer,
-            $insertTransformer,
-            $updateTransformer,
-            $deleteTransformer,
-        );
-        $schemaParser = new SqliteSchemaParser();
-        $mutationResolver = new SqliteMutationResolver($store, $registry, $schemaParser, $parser);
-
-        $this->rewriter = new SqliteRewriter(
-            new SqliteQueryGuard($parser),
-            $store,
-            $registry,
-            $transformer,
-            $mutationResolver,
-            $parser,
-        );
+        $this->rewriter = new SqliteRewriter($store, $registry, new \ZtdQuery\Platform\Sqlite\Schema\SqliteSchemaParser());
     }
 
     /**

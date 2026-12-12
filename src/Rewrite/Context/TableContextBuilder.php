@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\Sqlite\Rewrite\Context;
 
-use ZtdQuery\Platform\Sqlite\Rewrite\View\SqliteViewShadowRenderer;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Schema\ViewDefinitionSet;
@@ -79,11 +78,11 @@ final class TableContextBuilder
             $context[$tableName] = self::contextFromDefinition($definition, []);
         }
 
-        foreach ((new SqliteViewShadowRenderer())->render($this->views, array_keys($context)) as $viewName => $viewSql) {
+        foreach ($this->views->orderedDefinitions() as $viewName => $definition) {
             if (isset($context[$viewName])) {
                 continue;
             }
-            $context[$viewName] = ['viewSql' => $viewSql];
+            $context[$viewName] = ['viewSql' => $definition->query];
         }
 
         return $context;

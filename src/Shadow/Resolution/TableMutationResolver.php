@@ -4,109 +4,110 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\Sqlite\Shadow\Resolution;
 
+use SqlSemantics\Platform\Sqlite\Statement;
+use SqlSemantics\Schema\ColumnDeclaration;
+use SqlSemantics\Schema\SchemaEffect;
+use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\SchemaParser;
-use ZtdQuery\Platform\Sqlite\Sql\SqliteParser;
+use ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\Alter\AddColumnResolver;
+use ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\Alter\DropColumnResolver;
+use ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\Alter\RenameResolver;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\Mutation\ShadowMutation;
 use ZtdQuery\Shadow\Mutation\Table\CreateTableMutation;
 use ZtdQuery\Shadow\Mutation\Table\DropTableMutation;
 
 /**
- * Resolves table lifecycle and ALTER operations.
+ * Resolves the shadow mutation of CREATE TABLE, DROP TABLE and ALTER TABLE from their schema effects.
  *
  * @visibility ZtdQuery\Platform\Sqlite
  */
 final class TableMutationResolver
 {
     /**
-     * Binds the collaborators used by this operation.
+     * Binds the registry and the schema parser.
      */
     public function __construct(
-        private SqliteParser $parser,
         private TableDefinitionRegistry $registry,
         private SchemaParser $schemaParser
     ) {
     }
 
     /**
-     * Resolves table lifecycle and ALTER operations.
-     * @throws UnsupportedSqlException
+     * Resolves CREATE TABLE.
+     *
+     * A table needs at least one column that is not generated
+     * (https://www.sqlite.org/gencol.html, "Every table must have at least one non-generated column"). The analysis
+     * binds such a table without difficulty; whether SQLite builds it is ZTD's question, so ZTD refuses it here.
+     *
+     * @throws UnsupportedSqlException When the table exists and the statement does not say IF NOT EXISTS.
+     * @throws InvalidStatementException When every column of the table is generated.
      */
-    public function resolveCreateTable(string $sql): ShadowMutation
+    public function resolveCreateTable(SchemaEffect $effect, string $sql): ShadowMutation
     {
-        $tableName = $this->parser->extractTargetTable($sql);
-        if ($tableName === null) {
-            throw new UnsupportedSqlException($sql, 'Cannot resolve table name');
+        $columns = $effect->declaration->columns ?? [];
+        if ($columns !== [] && array_filter($columns, static fn (ColumnDeclaration $column): bool => !$column->generated) === []) {
+            throw new InvalidStatementException($sql, 'no_stored_column', 'A table needs at least one column that is not generated.');
         }
-
-        $ifNotExists = (bool) preg_match('/\bIF\s+NOT\s+EXISTS\b/i', $sql);
-
-        if (!$ifNotExists && $this->registry->has($tableName)) {
+        $tableName = (new MutationTableLookup($this->registry))->tableName($effect->target->name);
+        if (!$effect->conditional && $this->registry->has($tableName)) {
             throw new UnsupportedSqlException($sql, 'Table already exists');
         }
 
-        $definition = $this->schemaParser->parse($sql);
-
-        return new CreateTableMutation($tableName, $definition, $this->registry, $sql, $ifNotExists);
+        return new CreateTableMutation($tableName, $this->schemaParser->parse($sql), $this->registry, $sql, $effect->conditional);
     }
 
     /**
-     * Resolves table lifecycle and ALTER operations.
-     * @throws UnknownSchemaException
-     * @throws UnsupportedSqlException
+     * Resolves DROP TABLE.
+     *
+     * @throws UnknownSchemaException When the table does not exist and the statement does not say IF EXISTS.
+     * @throws UnsupportedSqlException When the table was dropped earlier and the statement does not say IF EXISTS.
      */
-    public function resolveDropTable(string $sql): ShadowMutation
+    public function resolveDropTable(SchemaEffect $effect, string $sql): ShadowMutation
     {
-        $tableName = $this->parser->extractTargetTable($sql);
-        if ($tableName === null) {
-            throw new UnsupportedSqlException($sql, 'Cannot resolve table name');
-        }
-
-        $ifExists = (bool) preg_match('/\bIF\s+EXISTS\b/i', $sql);
-
+        $tableName = (new MutationTableLookup($this->registry))->tableName($effect->target->name);
         if ($this->registry->isRemoved($tableName)) {
-            if ($ifExists) {
+            if ($effect->conditional) {
                 return new DropTableMutation($tableName, $this->registry, $sql, true);
             }
             throw new UnsupportedSqlException($sql, 'Table was removed from the virtual schema');
         }
-
-        if (!$ifExists && !$this->registry->has($tableName)) {
+        if (!$effect->conditional && !$this->registry->has($tableName)) {
             throw new UnknownSchemaException($sql, $tableName, 'table');
         }
 
-        return new DropTableMutation($tableName, $this->registry, $sql, $ifExists);
+        return new DropTableMutation($tableName, $this->registry, $sql, $effect->conditional);
     }
 
     /**
-     * @throws UnsupportedSqlException
-     * @throws UnknownSchemaException
+     * Resolves ALTER TABLE: one of ADD COLUMN, DROP COLUMN, RENAME COLUMN and RENAME TO.
+     *
+     * @throws UnknownSchemaException When the table does not exist.
+     * @throws UnsupportedSqlException When the table was dropped in this session.
      */
-    public function resolveAlterTable(string $sql): ShadowMutation
+    public function resolveAlterTable(Statement $statement, SchemaEffect $effect, string $sql): ShadowMutation
     {
-        $tableName = $this->parser->extractTargetTable($sql);
-        if ($tableName === null) {
-            throw new UnsupportedSqlException($sql, 'Cannot resolve table name');
-        }
-
-        (new MutationTableLookup($this->registry))->assertTableWasNotRemoved($sql, $tableName);
-
+        $lookup = new MutationTableLookup($this->registry);
+        $tableName = $lookup->tableName($effect->target->name);
+        $lookup->assertTableWasNotRemoved($sql, $tableName);
         if (!$this->registry->has($tableName)) {
             throw new UnknownSchemaException($sql, $tableName, 'table');
         }
-
-        $operation = (new \ZtdQuery\Platform\Sqlite\Sql\Alter\AlterOperationParser())->alterOperation($sql);
-        if ($operation === null) {
-            throw new UnsupportedSqlException($sql, 'Unsupported ALTER TABLE operation');
+        if ($effect->addedColumns !== []) {
+            return (new AddColumnResolver($this->registry, $this->schemaParser))->resolveAlterAddColumn($statement, $sql, $tableName);
+        }
+        if ($effect->droppedColumns !== []) {
+            return (new DropColumnResolver($this->registry))->resolveAlterDropColumn($sql, $tableName, $effect->droppedColumns[0]);
+        }
+        foreach ($effect->renamedColumns as $old => $new) {
+            return (new RenameResolver($this->registry))->resolveAlterRenameColumn($sql, $tableName, $old, $new);
+        }
+        if ($effect->renamedTo !== null) {
+            return (new RenameResolver($this->registry))->resolveAlterRenameTable($sql, $tableName, $effect->renamedTo->name);
         }
 
-        return match ($operation['kind']) {
-            'add' => (new \ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\Alter\AddColumnResolver($this->registry, $this->schemaParser))->resolveAlterAddColumn($sql, $tableName, $operation['clause']),
-            'drop' => (new \ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\Alter\DropColumnResolver($this->registry))->resolveAlterDropColumn($sql, $tableName, $operation['clause']),
-            'rename_table' => (new \ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\Alter\RenameResolver($this->registry))->resolveAlterRenameTable($sql, $tableName, $operation['clause']),
-            'rename_column' => (new \ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\Alter\RenameResolver($this->registry))->resolveAlterRenameColumn($sql, $tableName, $operation['clause']),
-        };
+        throw new UnsupportedSqlException($sql, 'Unsupported ALTER TABLE operation');
     }
 }

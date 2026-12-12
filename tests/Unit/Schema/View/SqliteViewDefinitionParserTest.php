@@ -8,12 +8,11 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use ZtdQuery\Platform\Sqlite\Schema\View\SqliteViewDefinitionParser;
-use ZtdQuery\Platform\Sqlite\Sql\Relation\SqliteSelectRelationParser;
 
 #[CoversClass(SqliteViewDefinitionParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Relation\RelationSourceParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\SqliteLexerProfile::class)]
-#[UsesClass(SqliteSelectRelationParser::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\SqliteStatementAnalyzer::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementText::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementTokens::class)]
 final class SqliteViewDefinitionParserTest extends TestCase
 {
     public function testFromQueryParsesAQueryUsingSqliteRelationRules(): void

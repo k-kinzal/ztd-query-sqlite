@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Tests\Unit\Rewrite\Context;
 
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use stdClass;
 use ZtdQuery\Platform\Sqlite\Rewrite\Context\TableContextBuilder;
@@ -15,10 +14,6 @@ use ZtdQuery\Schema\ViewDefinition;
 use ZtdQuery\Schema\ViewDefinitionSet;
 
 #[CoversClass(TableContextBuilder::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Relation\RelationSourceParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\SqliteLexerProfile::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Relation\SqliteSelectRelationParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\View\SqliteViewShadowRenderer::class)]
 final class TableContextBuilderTest extends TestCase
 {
     public function testBuildTableContextCombinesFixturesDefinitionsAndViews(): void

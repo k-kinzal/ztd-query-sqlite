@@ -14,7 +14,7 @@ use ZtdQuery\Platform\Sqlite\Sql\Value\SqliteCastRenderer;
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Connection\Parameter\ParameterReplacements::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\CastTypeMapper::class)]
 #[UsesClass(SqliteCastRenderer::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\SqliteLexerProfile::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Connection\Parameter\ParameterNumbering::class)]
 final class SqlitePdoParameterBindingCompilerTest extends TestCase
 {
     public function testCompileUsesSqliteRendererForStorageSensitiveParameterTypes(): void

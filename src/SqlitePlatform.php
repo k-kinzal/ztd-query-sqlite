@@ -9,11 +9,6 @@ use ZtdQuery\Platform;
 use ZtdQuery\Platform\CopySupport;
 use ZtdQuery\Platform\ParameterBindingCompiler;
 use ZtdQuery\Platform\ResultColumnTypeResolver;
-use ZtdQuery\Platform\Sqlite\Rewrite\Transformer\DeleteTransformer;
-use ZtdQuery\Platform\Sqlite\Rewrite\Transformer\InsertTransformer;
-use ZtdQuery\Platform\Sqlite\Rewrite\Transformer\SelectTransformer;
-use ZtdQuery\Platform\Sqlite\Rewrite\Transformer\SqliteTransformer;
-use ZtdQuery\Platform\Sqlite\Rewrite\Transformer\UpdateTransformer;
 use ZtdQuery\Rewrite\SqlRewriter;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Schema\ViewDefinitionSet;
@@ -69,17 +64,7 @@ final class SqlitePlatform implements Platform
      */
     public function createRewriter(ShadowStore $store, TableDefinitionRegistry $registry, ViewDefinitionSet $views): SqlRewriter
     {
-        $parser = new Sql\SqliteParser();
-        $schemaParser = new Schema\SqliteSchemaParser();
-
-        $guard = new Rewrite\SqliteQueryGuard($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $transformer = new SqliteTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer);
-        $mutationResolver = new Shadow\SqliteMutationResolver($store, $registry, $schemaParser, $parser);
-        return new Rewrite\SqliteRewriter($guard, $store, $registry, $transformer, $mutationResolver, $parser, $views);
+        return new Rewrite\SqliteRewriter($store, $registry, new Schema\SqliteSchemaParser(), $views);
     }
 
     /**

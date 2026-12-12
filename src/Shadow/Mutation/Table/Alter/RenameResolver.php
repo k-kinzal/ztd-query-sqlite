@@ -31,13 +31,8 @@ final class RenameResolver
      * Builds schema changes for renaming a table or column.
      * @throws UnsupportedSqlException
      */
-    public function resolveAlterRenameTable(string $sql, string $tableName, string $tableClause): ShadowMutation
+    public function resolveAlterRenameTable(string $sql, string $tableName, string $newName): ShadowMutation
     {
-        $newName = (new \ZtdQuery\Platform\Sqlite\Sql\Alter\AlterOperationParser())->singleIdentifier($tableClause);
-        if ($newName === null) {
-            throw new UnsupportedSqlException($sql, 'Cannot parse RENAME TO');
-        }
-
         $existing = (new \ZtdQuery\Platform\Sqlite\Shadow\Resolution\MutationTableLookup($this->registry))->definition($sql, $tableName);
 
         return (new AlteredTableProjection($this->registry))->alterMutation(
@@ -55,14 +50,8 @@ final class RenameResolver
      * @throws ColumnNotFoundException
      * @throws UnsupportedSqlException
      */
-    public function resolveAlterRenameColumn(string $sql, string $tableName, string $columnClause): ShadowMutation
+    public function resolveAlterRenameColumn(string $sql, string $tableName, string $requestedName, string $newName): ShadowMutation
     {
-        $renamed = (new \ZtdQuery\Platform\Sqlite\Sql\Alter\AlterOperationParser())->renamedIdentifiers($columnClause);
-        if ($renamed === null) {
-            throw new UnsupportedSqlException($sql, 'Cannot parse RENAME COLUMN');
-        }
-
-        [$requestedName, $newName] = $renamed;
         $existing = (new \ZtdQuery\Platform\Sqlite\Shadow\Resolution\MutationTableLookup($this->registry))->definition($sql, $tableName);
         $oldName = (new AlteredTableProjection($this->registry))->existingColumn($existing, $requestedName);
         if ($oldName === null) {

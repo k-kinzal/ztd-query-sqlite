@@ -4,20 +4,29 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\Sqlite\Rewrite;
 
+use SqlSemantics\Clause\DeleteClause;
+use SqlSemantics\Clause\InsertClause;
+use SqlSemantics\Clause\UpdateClause;
+use SqlSemantics\Platform\Sqlite\Statement;
+use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
-use ZtdQuery\Platform\Sqlite\Rewrite\Context\ReferencedTableLookup;
-use ZtdQuery\Platform\Sqlite\Rewrite\Cte\SqliteCteShadowComposer;
-use ZtdQuery\Platform\Sqlite\Rewrite\Returning\SqliteReturningProjectionParser;
-use ZtdQuery\Platform\Sqlite\Rewrite\Transformer\SqliteTransformer;
+use ZtdQuery\Platform\CastRenderer;
+use ZtdQuery\Platform\Sqlite\Rewrite\Analysis\SessionCatalog;
+use ZtdQuery\Platform\Sqlite\Rewrite\Analysis\StatementValidator;
+use ZtdQuery\Platform\Sqlite\Rewrite\Projection\WriteSelect;
+use ZtdQuery\Platform\Sqlite\Rewrite\Shadow\ShadowCtes;
+use ZtdQuery\Platform\Sqlite\Rewrite\Shadow\ShadowEdits;
+use ZtdQuery\Platform\Sqlite\Rewrite\Shadow\ShadowedStatement;
+use ZtdQuery\Platform\Sqlite\Rewrite\Shadow\ShadowRelations;
 use ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\AlterTableMutation;
 use ZtdQuery\Platform\Sqlite\Shadow\SqliteMutationResolver;
-use ZtdQuery\Platform\Sqlite\Sql\Attach\SqliteInMemoryAttachStatement;
-use ZtdQuery\Platform\Sqlite\Sql\Diagnostic\SqliteReadOnlyDiagnosticStatement;
-use ZtdQuery\Platform\Sqlite\Sql\SqliteParser;
+use ZtdQuery\Platform\Sqlite\Sql\Analysis\SourceText;
+use ZtdQuery\Platform\Sqlite\Sql\Analysis\SqliteStatementAnalyzer;
 use ZtdQuery\Rewrite\AffectedRowsMode;
 use ZtdQuery\Rewrite\QueryKind;
 use ZtdQuery\Rewrite\RewritePlan;
+use ZtdQuery\Rewrite\ShadowIdentityAllocator;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Schema\ViewDefinitionSet;
 use ZtdQuery\Shadow\ShadowStore;
@@ -25,78 +34,177 @@ use ZtdQuery\Shadow\ShadowStore;
 /**
  * Builds the read projection and mutation plan for one SQLite statement.
  *
+ * The statement is analyzed once, against the relations the session holds, and every step works from that
+ * analysis: its kind, its diagnostics, the tables it reads and the spans of its clauses.
+ *
  * @visibility ZtdQuery\Platform\Sqlite
  */
 final class StatementRewriter
 {
-    private ReferencedTableLookup $tableLookup;
-
     /**
-     * Binds the collaborators used by this operation.
+     * Binds the session state and the collaborators of the rewrite.
      */
     public function __construct(
-        SqliteCteShadowComposer $cteComposer,
+        private SqliteStatementAnalyzer $analyzer,
         private SqliteQueryGuard $guard,
         private SqliteMutationResolver $mutationResolver,
-        SqliteParser $parser,
         private TableDefinitionRegistry $registry,
-        private SqliteReturningProjectionParser $returningProjectionParser,
         private ShadowStore $shadowStore,
-        private SqliteTransformer $transformer,
-        private ViewDefinitionSet $views
+        private ViewDefinitionSet $views,
+        private ShadowIdentityAllocator $identities,
+        private CastRenderer $castRenderer,
     ) {
-        $this->tableLookup = new ReferencedTableLookup($cteComposer, $parser, $registry, $shadowStore, $views);
     }
 
     /**
      * Builds the read projection and mutation plan for one SQLite statement.
-     * @throws UnknownSchemaException
-     * @throws UnsupportedSqlException
+     *
+     * @throws UnknownSchemaException When the statement names a table the session does not know.
+     * @throws UnsupportedSqlException When the statement cannot be simulated.
+     * @throws InvalidStatementException When ZTD refuses the statement as invalid against the session's relations.
      */
     public function rewriteStatement(string $stmtSql, string $originalSql): RewritePlan
     {
-        if (SqliteInMemoryAttachStatement::isSafe($stmtSql) || SqliteReadOnlyDiagnosticStatement::isSafe($stmtSql)) {
-            return new RewritePlan($stmtSql, QueryKind::READ);
+        $catalog = new SessionCatalog($this->analyzer, $this->registry, $this->shadowStore, $this->views);
+        $statement = $this->analyzer->analyze($stmtSql, $catalog->context());
+        if ($statement === null) {
+            throw new UnsupportedSqlException($originalSql, 'Cannot analyze', $this->analyzer->failure($stmtSql, $catalog->context()));
         }
-        $kind = $this->guard->classify($stmtSql);
+        $kind = $this->guard->kindOf($statement);
+        $validator = new StatementValidator();
         if ($kind === null) {
+            if ($catalog->knowsRelations()) {
+                $validator->assertNoMissingTable($statement, $originalSql);
+            }
             throw new UnsupportedSqlException($originalSql, 'Statement type not supported');
         }
-
-        $tableContext = (new Context\TableContextBuilder($this->registry, $this->shadowStore->getAll(), $this->views))->buildTableContext();
-
-        if ($kind === QueryKind::READ) {
-            $this->tableLookup->assertKnownTables($stmtSql, $originalSql);
-
-            $transformedSql = $this->transformer->transform($stmtSql, $tableContext);
-
-            return new RewritePlan($transformedSql, QueryKind::READ);
+        if ($this->guard->runsAsWritten($statement)) {
+            return new RewritePlan($stmtSql, QueryKind::READ);
         }
-
-        if ($kind === QueryKind::DDL_SIMULATED) {
-            $mutation = $this->mutationResolver->resolve($stmtSql, $kind);
-            if ($mutation instanceof AlterTableMutation) {
-                return new RewritePlan(
-                    $this->transformer->transform($mutation->resultSelect(), $tableContext),
-                    QueryKind::DDL_SIMULATED,
-                    $mutation,
-                    affectedRowsMode: AffectedRowsMode::None,
-                );
+        if ($kind === QueryKind::READ) {
+            if ($catalog->knowsRelations()) {
+                $validator->assertKnownTables($statement, $originalSql);
             }
 
-            return new RewritePlan('SELECT 1 WHERE 0', QueryKind::DDL_SIMULATED, $mutation);
+            return new RewritePlan($this->read($statement), QueryKind::READ);
+        }
+        if ($kind === QueryKind::DDL_SIMULATED) {
+            $validator->assertValid($statement, $originalSql);
+
+            return $this->schemaChange($statement, $stmtSql, $originalSql);
+        }
+        if ($catalog->knowsRelations()) {
+            $validator->assertValid($statement, $originalSql);
         }
 
-        $mutation = $this->mutationResolver->resolve($stmtSql, $kind);
+        return $this->write($statement, $stmtSql);
+    }
 
-        $transformedSql = $this->transformer->transform($stmtSql, $tableContext);
+    /**
+     * Returns a read statement edited to read the shadow.
+     */
+    public function read(Statement $statement): string
+    {
+        [$relations, $shadowed] = $this->shadowed($statement);
+
+        return $shadowed->read((new ShadowCtes($relations, $this->analyzer, $this->castRenderer))->for($statement, $shadowed->declaredNames()));
+    }
+
+    /**
+     * Builds the plan of a simulated INSERT, REPLACE, UPDATE or DELETE.
+     *
+     * @throws UnsupportedSqlException
+     * @throws UnknownSchemaException
+     * @throws InvalidStatementException
+     */
+    public function write(Statement $statement, string $sql): RewritePlan
+    {
+        $mutation = $this->mutationResolver->resolveStatement($statement, $sql);
+        [$relations, $shadowed, $source] = $this->shadowed($statement);
+        $clause = $statement->writeClauses()[0] ?? null;
+        $select = match (true) {
+            $clause instanceof InsertClause => $this->insert($statement, $clause, $relations, $source, $sql),
+            $clause instanceof UpdateClause => (new Projection\UpdateProjection($relations))->of($clause, $source, $sql),
+            $clause instanceof DeleteClause => (new Projection\DeleteProjection($relations))->of($clause, $source),
+            default => throw new UnsupportedSqlException($sql, 'Statement type not supported by transformer'),
+        };
+        $ctes = (new ShadowCtes($relations, $this->analyzer, $this->castRenderer))->for($statement, $shadowed->declaredNames());
 
         return new RewritePlan(
-            $transformedSql,
+            $shadowed->select($ctes, $select->ctes, $select->select),
             QueryKind::WRITE_SIMULATED,
             $mutation,
-            $this->returningProjectionParser->parse($stmtSql),
+            (new Projection\ReturningItems($statement))->of($clause->returningShape, $sql),
             AffectedRowsMode::Matched,
         );
+    }
+
+    /**
+     * Builds the SELECT of an INSERT, wrapped with the DO UPDATE side of an upsert.
+     *
+     * @throws UnsupportedSqlException
+     * @throws InvalidStatementException
+     */
+    public function insert(Statement $statement, InsertClause $insert, ShadowRelations $relations, SourceText $source, string $sql): WriteSelect
+    {
+        $this->identities->beginProjection();
+        $select = (new Projection\InsertProjection($relations, $this->identities, $this->castRenderer))->of($insert, $source, $sql);
+        if ($insert->upsert === null) {
+            return $select;
+        }
+        $table = $relations->name($insert->target->name->name) ?? $insert->target->name->name;
+        $relation = $relations->get($table);
+        $keys = $relation === null || isset($relation['viewSql']) ? [] : array_values($relation['candidateKeys'] ?? []);
+        if ($keys === [] && $insert->upsert->conflictColumns !== []) {
+            $keys = [$insert->upsert->conflictColumns];
+        }
+
+        return (new Projection\UpsertProjection($statement, $source))->of(
+            $select,
+            $insert->upsert,
+            $table,
+            $insert->target->alias,
+            $relations->columns($table) ?? [],
+            array_map('array_values', $keys),
+            $insert->scopeId(),
+        );
+    }
+
+    /**
+     * Builds the plan of a simulated CREATE TABLE, DROP TABLE or ALTER TABLE.
+     *
+     * @throws UnsupportedSqlException
+     * @throws UnknownSchemaException
+     */
+    public function schemaChange(Statement $statement, string $stmtSql, string $originalSql): RewritePlan
+    {
+        $declaration = $statement->declarations()[0] ?? null;
+        if ($declaration?->querySpan !== null) {
+            throw new UnsupportedSqlException($originalSql, 'CREATE TABLE ... AS SELECT');
+        }
+        $mutation = $this->mutationResolver->resolveStatement($statement, $stmtSql);
+        if (!$mutation instanceof AlterTableMutation) {
+            return new RewritePlan('SELECT 1 WHERE 0', QueryKind::DDL_SIMULATED, $mutation);
+        }
+        $select = $this->analyzer->analyze($mutation->resultSelect());
+        if ($select === null) {
+            throw new UnsupportedSqlException($originalSql, 'Unsupported ALTER TABLE operation');
+        }
+
+        return new RewritePlan($this->read($select), QueryKind::DDL_SIMULATED, $mutation, affectedRowsMode: AffectedRowsMode::None);
+    }
+
+    /**
+     * Returns the shadowed relations, and the statement with its source edited to read them.
+     *
+     * @return array{ShadowRelations, ShadowedStatement, SourceText}
+     */
+    public function shadowed(Statement $statement): array
+    {
+        $relations = new ShadowRelations((new Context\TableContextBuilder($this->registry, $this->shadowStore->getAll(), $this->views))->buildTableContext());
+        $source = SourceText::of($statement);
+        $source = $source->withEdits((new ShadowEdits($relations))->of($statement, $source));
+
+        return [$relations, new ShadowedStatement($statement, $source), $source];
     }
 }

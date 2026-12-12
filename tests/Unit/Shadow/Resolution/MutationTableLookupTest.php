@@ -58,4 +58,14 @@ final class MutationTableLookupTest extends TestCase
         self::assertSame($definition, $registry->get('users'));
     }
 
+    public function testTableNameComparesNamesAsSqliteDoes(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('Users', new TableDefinition(['id'], [], ['id'], [], []));
+        $lookup = new MutationTableLookup($registry);
+
+        self::assertSame('Users', $lookup->tableName('USERS'));
+        self::assertSame('Logs', $lookup->tableName('logs', ['Logs']));
+        self::assertSame('missing', $lookup->tableName('missing'));
+    }
 }

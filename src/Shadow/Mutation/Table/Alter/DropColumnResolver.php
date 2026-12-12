@@ -31,13 +31,8 @@ final class DropColumnResolver
      * @throws ColumnNotFoundException
      * @throws UnsupportedSqlException
      */
-    public function resolveAlterDropColumn(string $sql, string $tableName, string $columnClause): ShadowMutation
+    public function resolveAlterDropColumn(string $sql, string $tableName, string $requestedName): ShadowMutation
     {
-        $requestedName = (new \ZtdQuery\Platform\Sqlite\Sql\Alter\AlterOperationParser())->singleIdentifier($columnClause);
-        if ($requestedName === null) {
-            throw new UnsupportedSqlException($sql, 'Cannot parse DROP COLUMN');
-        }
-
         $existing = (new \ZtdQuery\Platform\Sqlite\Shadow\Resolution\MutationTableLookup($this->registry))->definition($sql, $tableName);
         $columnName = (new AlteredTableProjection($this->registry))->existingColumn($existing, $requestedName);
         if ($columnName === null) {

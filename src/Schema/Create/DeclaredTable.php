@@ -1,0 +1,162 @@
+<?php
+
+declare(strict_types=1);
+
+namespace ZtdQuery\Platform\Sqlite\Schema\Create;
+
+use SqlSemantics\Nullability;
+use SqlSemantics\Platform\Sqlite\Statement;
+use SqlSemantics\Schema\ForeignKeyConstraint;
+use SqlSemantics\Schema\ReferentialAction as DeclaredAction;
+use SqlSemantics\Schema\TableDeclaration;
+use ZtdQuery\Platform\Sqlite\Schema\SqliteColumnTypeMapper;
+use ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementTokens;
+use ZtdQuery\Schema\Key\ForeignKeyDefinition;
+use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
+use ZtdQuery\Schema\Key\ReferentialAction;
+use ZtdQuery\Schema\TableDefinition;
+
+/**
+ * The table definition ZTD keeps for a table SQL Semantics declared from its CREATE TABLE statement.
+ *
+ * @visibility ZtdQuery\Platform\Sqlite
+ */
+final class DeclaredTable
+{
+    /**
+     * Converts the table declaration of a CREATE TABLE statement, or returns null for one without columns.
+     *
+     * Defaults and generated expressions keep the text the statement wrote, parentheses included.
+     */
+    public function definition(TableDeclaration $declaration, Statement $statement): ?TableDefinition
+    {
+        $tokens = new StatementTokens($statement);
+        $sql = $statement->toString();
+        if ($declaration->columns === []) {
+            return null;
+        }
+        $columns = [];
+        $types = [];
+        $typed = [];
+        $notNull = [];
+        $defaults = [];
+        $generated = [];
+        $columnUnique = [];
+        foreach ($declaration->columns as $column) {
+            $columns[] = $column->name;
+            $declared = $column->type->declaredType;
+            if ($declared !== null && $declared !== '') {
+                $types[$column->name] = $declared;
+                $typed[$column->name] = (new SqliteColumnTypeMapper())->map($declared);
+            }
+            if ($column->nullability === Nullability::NonNull || in_array($column->name, $declaration->primaryKey, true)) {
+                $notNull[] = $column->name;
+            }
+            if ($column->defaultSpan !== null) {
+                $defaults[$column->name] = $tokens->parenthesized($column->defaultSpan)->slice($sql);
+            }
+            if ($column->generatedSpan !== null) {
+                $generated[$column->name] = $tokens->parenthesized($column->generatedSpan)->slice($sql);
+            }
+            if ($column->unique) {
+                $columnUnique[$column->name] = true;
+            }
+        }
+
+        return new TableDefinition(
+            $columns,
+            $types,
+            $declaration->primaryKey,
+            $notNull,
+            $this->uniqueConstraints($declaration, $columnUnique),
+            $typed,
+            $defaults,
+            $this->identityStrategies($declaration, $types),
+            $generated,
+            $this->foreignKeys($declaration->foreignKeys),
+        );
+    }
+
+    /**
+     * Names column constraints `<column>_UNIQUE` and table constraints `unique_<n>`, leaving out one that only
+     * repeats the primary key.
+     *
+     * @param array<string, true> $columnUnique
+     * @return array<string, list<string>>
+     */
+    public function uniqueConstraints(TableDeclaration $declaration, array $columnUnique): array
+    {
+        $constraints = [];
+        $index = 0;
+        foreach ($declaration->uniqueConstraints as $constraint) {
+            if ($constraint->columns === $declaration->primaryKey) {
+                continue;
+            }
+            $single = count($constraint->columns) === 1 ? $constraint->columns[0] : null;
+            if ($single !== null && isset($columnUnique[$single])) {
+                unset($columnUnique[$single]);
+                $constraints[$single . '_UNIQUE'] = [$single];
+                continue;
+            }
+            $constraints['unique_' . $index++] = $constraint->columns;
+        }
+
+        return $constraints;
+    }
+
+    /**
+     * Gives the rowid alias, a lone INTEGER primary key of a rowid table, the next value after the largest.
+     *
+     * @param array<string, string> $types
+     * @return array<string, IdentityGenerationStrategy>
+     */
+    public function identityStrategies(TableDeclaration $declaration, array $types): array
+    {
+        if ($declaration->implicitColumns === [] || count($declaration->primaryKey) !== 1) {
+            return [];
+        }
+        $column = $declaration->primaryKey[0];
+
+        return strcasecmp($types[$column] ?? '', 'INTEGER') === 0 ? [$column => IdentityGenerationStrategy::MaxValue] : [];
+    }
+
+    /**
+     * Converts the foreign keys, naming unnamed ones `foreign_<n>`.
+     *
+     * @param list<ForeignKeyConstraint> $constraints
+     * @return array<string, ForeignKeyDefinition>
+     */
+    public function foreignKeys(array $constraints): array
+    {
+        $foreignKeys = [];
+        foreach ($constraints as $constraint) {
+            if ($constraint->columns === []) {
+                continue;
+            }
+            $name = $constraint->name ?? sprintf('foreign_%d', count($foreignKeys));
+            $foreignKeys[$name] = new ForeignKeyDefinition(
+                $constraint->columns,
+                $constraint->referencedTable->name,
+                $constraint->referencedColumns,
+                self::action($constraint->onDelete),
+                self::action($constraint->onUpdate),
+            );
+        }
+
+        return $foreignKeys;
+    }
+
+    /**
+     * Converts a referential action; an absent one is NO ACTION.
+     */
+    public static function action(?DeclaredAction $action): ReferentialAction
+    {
+        return match ($action) {
+            DeclaredAction::Cascade => ReferentialAction::Cascade,
+            DeclaredAction::Restrict => ReferentialAction::Restrict,
+            DeclaredAction::SetNull => ReferentialAction::SetNull,
+            DeclaredAction::SetDefault => ReferentialAction::SetDefault,
+            DeclaredAction::NoAction, null => ReferentialAction::NoAction,
+        };
+    }
+}

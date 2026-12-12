@@ -9,39 +9,18 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use ZtdQuery\Platform\Sqlite\Schema\SqliteSchemaParser;
-use ZtdQuery\Platform\Sqlite\Sql\SqliteLexicalMasker;
-use ZtdQuery\Platform\Sqlite\Sql\SqliteParser;
+use ZtdQuery\Platform\Sqlite\Sql\Analysis\SqliteStatementAnalyzer;
 use ZtdQuery\Schema\ColumnTypeFamily;
 use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
 
 #[CoversClass(SqliteSchemaParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Dml\Expression\AssignmentColumnParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Dml\Expression\AssignmentParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Dml\Expression\ValueListParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Dml\Insert\InsertClauseParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Lexing\ExpressionSpan::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Lexing\IdentifierDecoder::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Lexing\LiteralMasker::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Lexing\OpaqueSqlSpan::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Lexing\QuotedSpan::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Lexing\TopLevelKeywordScanner::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Relation\RelationSourceParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Statement\StatementClassifier::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Statement\StatementStructure::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Statement\TargetTableParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Dml\Update\UpdateClauseParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Create\ColumnDefinitionParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Create\TableBodyParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Create\TableDefinitionBuilder::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Create\VirtualTableParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Key\ForeignKeyEntryParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Key\ForeignKeyTokens::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\SqliteColumnTypeMapper::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Key\SqliteForeignKeyDefinitionParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\SqliteLexerProfile::class)]
-#[UsesClass(SqliteLexicalMasker::class)]
-#[UsesClass(SqliteParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Relation\SqliteSelectRelationParser::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Create\DeclaredTable::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Create\Fts5Table::class)]
+#[UsesClass(SqliteStatementAnalyzer::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementText::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementTokens::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\TokenDecoder::class)]
 final class SqliteSchemaParserTest extends \PHPUnit\Framework\TestCase
 {
     public function testValidCreateTableReturnsNonNull(): void
@@ -253,7 +232,6 @@ final class SqliteSchemaParserTest extends \PHPUnit\Framework\TestCase
         yield 'options only' => ["CREATE VIRTUAL TABLE articles USING fts5(tokenize='porter')"];
         yield 'typed column' => ['CREATE VIRTUAL TABLE articles USING fts5(title TEXT)'];
         yield 'extra column modifier' => ['CREATE VIRTUAL TABLE articles USING fts5(title UNINDEXED extra)'];
-        yield 'non-identifier column' => ['CREATE VIRTUAL TABLE articles USING fts5(42)'];
         yield 'unexpected suffix' => ['CREATE VIRTUAL TABLE articles USING fts5(title) WITHOUT ROWID'];
     }
 
@@ -361,8 +339,6 @@ final class SqliteSchemaParserTest extends \PHPUnit\Framework\TestCase
         yield 'missing comma' => ['STRICT WITHOUT ROWID'];
         yield 'symbol instead of comma' => ['STRICT + WITHOUT ROWID'];
         yield 'trailing comma' => ['STRICT,'];
-        yield 'duplicate strict' => ['STRICT, STRICT'];
-        yield 'duplicate without rowid' => ['WITHOUT ROWID, WITHOUT ROWID'];
         yield 'extra closing parenthesis' => [') STRICT'];
         yield 'statement after semicolon' => ['STRICT; SELECT 1'];
     }
@@ -381,19 +357,7 @@ final class SqliteSchemaParserTest extends \PHPUnit\Framework\TestCase
         self::assertSame(['id' => IdentityGenerationStrategy::MaxValue], $definition->identityStrategies);
     }
 
-    public function testNestedWithoutRowidTokensDoNotDisableIdentity(): void
-    {
-        $definition = (new SqliteSchemaParser())->parse('CREATE TABLE users (id INTEGER PRIMARY KEY, value TEXT CHECK (WITHOUT ROWID))');
-        self::assertNotNull($definition);
-        self::assertSame(['id' => IdentityGenerationStrategy::MaxValue], $definition->identityStrategies);
-    }
 
-    public function testNestedWithoutRowidDoesNotHideRealWithoutRowidClause(): void
-    {
-        $definition = (new SqliteSchemaParser())->parse('CREATE TABLE users (id INTEGER PRIMARY KEY, value TEXT CHECK (WITHOUT ROWID)) WITHOUT ROWID');
-        self::assertNotNull($definition);
-        self::assertSame([], $definition->identityStrategies);
-    }
 
     public function testNonIntegerPrimaryKeyIsNotIdentity(): void
     {
@@ -402,13 +366,6 @@ final class SqliteSchemaParserTest extends \PHPUnit\Framework\TestCase
         self::assertSame([], $definition->identityStrategies);
     }
 
-    public function testDuplicatePrimaryKeySourcesStillProduceOneIdentity(): void
-    {
-        $definition = (new SqliteSchemaParser())->parse('CREATE TABLE users (id INTEGER PRIMARY KEY, PRIMARY KEY (id))');
-        self::assertNotNull($definition);
-        self::assertSame(['id'], $definition->primaryKeys);
-        self::assertSame(['id' => IdentityGenerationStrategy::MaxValue], $definition->identityStrategies);
-    }
 
     public function testParseWithForeignKey(): void
     {
@@ -799,14 +756,6 @@ final class SqliteSchemaParserTest extends \PHPUnit\Framework\TestCase
         self::assertSame(['id', 'val'], $result->columns);
     }
 
-    public function testParseDuplicatePrimaryKeysDeduped(): void
-    {
-        $parser = new SqliteSchemaParser();
-        $sql = 'CREATE TABLE t (a INTEGER PRIMARY KEY, PRIMARY KEY (a))';
-        $result = $parser->parse($sql);
-        self::assertNotNull($result);
-        self::assertSame(['a'], $result->primaryKeys);
-    }
 
     public function testParseDuplicateNotNullDeduped(): void
     {
@@ -963,14 +912,6 @@ final class SqliteSchemaParserTest extends \PHPUnit\Framework\TestCase
         self::assertSame('BIGINT', $result->typedColumns['d']->nativeType);
     }
 
-    public function testParseColumnWithOnKeyword(): void
-    {
-        $parser = new SqliteSchemaParser();
-        $sql = 'CREATE TABLE t (a INTEGER, b TEXT ON CONFLICT REPLACE)';
-        $result = $parser->parse($sql);
-        self::assertNotNull($result);
-        self::assertContains('b', $result->columns);
-    }
 
     public function testParseColumnTypeNotNullExcluded(): void
     {
@@ -1036,15 +977,6 @@ final class SqliteSchemaParserTest extends \PHPUnit\Framework\TestCase
         self::assertSame(['a'], $result->columns);
     }
 
-    public function testParsePrimaryKeyMergedFromMultipleSources(): void
-    {
-        $parser = new SqliteSchemaParser();
-        $sql = 'CREATE TABLE t (a INTEGER PRIMARY KEY, b INTEGER, PRIMARY KEY (b))';
-        $result = $parser->parse($sql);
-        self::assertNotNull($result);
-        self::assertContains('a', $result->primaryKeys);
-        self::assertContains('b', $result->primaryKeys);
-    }
 
     public function testParseConstraintQuotedName(): void
     {
@@ -1073,14 +1005,6 @@ final class SqliteSchemaParserTest extends \PHPUnit\Framework\TestCase
         self::assertCount(2, $result->uniqueConstraints);
     }
 
-    public function testParseColumnTypeWithForeign(): void
-    {
-        $parser = new SqliteSchemaParser();
-        $sql = 'CREATE TABLE t (a FOREIGN)';
-        $result = $parser->parse($sql);
-        self::assertNotNull($result);
-        self::assertArrayNotHasKey('a', $result->columnTypes);
-    }
 
     public function testParseColumnTypeFamilyInteger(): void
     {
@@ -1122,14 +1046,6 @@ final class SqliteSchemaParserTest extends \PHPUnit\Framework\TestCase
         self::assertArrayHasKey('unique_1', $result->uniqueConstraints);
     }
 
-    public function testParseEmptyDefinitionSkipped(): void
-    {
-        $parser = new SqliteSchemaParser();
-        $sql = 'CREATE TABLE t (a INTEGER, , b TEXT)';
-        $result = $parser->parse($sql);
-        self::assertNotNull($result);
-        self::assertSame(['a', 'b'], $result->columns);
-    }
 
     public function testParseSplitColumnDefinitionsWithQuotedComma(): void
     {
@@ -1195,15 +1111,6 @@ final class SqliteSchemaParserTest extends \PHPUnit\Framework\TestCase
         self::assertSame(['a', 'b'], $result->columns);
     }
 
-    public function testParseArrayValuesAndUniqueOnPrimaryKeys(): void
-    {
-        $parser = new SqliteSchemaParser();
-        $sql = 'CREATE TABLE t (a INTEGER PRIMARY KEY, b INTEGER NOT NULL, PRIMARY KEY (a))';
-        $result = $parser->parse($sql);
-        self::assertNotNull($result);
-        self::assertSame(['a'], $result->primaryKeys);
-        self::assertSame(['a', 'b'], $result->notNullColumns);
-    }
 
     public function testParseExtractColumnTypeWithParenthesized(): void
     {
@@ -1413,7 +1320,7 @@ final class SqliteSchemaParserTest extends \PHPUnit\Framework\TestCase
     public function testColumnWithGeneratedKeywordHasNullType(): void
     {
         $parser = new SqliteSchemaParser();
-        $sql = 'CREATE TABLE t (id GENERATED ALWAYS AS (1))';
+        $sql = 'CREATE TABLE t (x, id GENERATED ALWAYS AS (1))';
         $result = $parser->parse($sql);
         self::assertNotNull($result);
         self::assertContains('id', $result->columns);
@@ -1424,7 +1331,7 @@ final class SqliteSchemaParserTest extends \PHPUnit\Framework\TestCase
     public function testColumnWithAsKeywordHasNullType(): void
     {
         $parser = new SqliteSchemaParser();
-        $sql = 'CREATE TABLE t (id AS (1 + 1))';
+        $sql = 'CREATE TABLE t (x, id AS (1 + 1))';
         $result = $parser->parse($sql);
         self::assertNotNull($result);
         self::assertContains('id', $result->columns);
@@ -1432,14 +1339,6 @@ final class SqliteSchemaParserTest extends \PHPUnit\Framework\TestCase
         self::assertSame(['id' => '(1 + 1)'], $result->generatedExpressions);
     }
 
-    public function testDuplicatePrimaryKeysDeduped(): void
-    {
-        $parser = new SqliteSchemaParser();
-        $sql = 'CREATE TABLE t (id INTEGER PRIMARY KEY, PRIMARY KEY (id))';
-        $result = $parser->parse($sql);
-        self::assertNotNull($result);
-        self::assertSame(['id'], $result->primaryKeys);
-    }
 
     public function testDuplicateNotNullDeduped(): void
     {
@@ -1599,14 +1498,6 @@ final class SqliteSchemaParserTest extends \PHPUnit\Framework\TestCase
         self::assertNull($result);
     }
 
-    public function testExtractColumnTypeWithOnKeyword(): void
-    {
-        $parser = new SqliteSchemaParser();
-        $sql = 'CREATE TABLE t (id INTEGER ON CONFLICT ABORT)';
-        $result = $parser->parse($sql);
-        self::assertNotNull($result);
-        self::assertSame('INTEGER ON CONFLICT ABORT', $result->columnTypes['id']);
-    }
 
     public function testExtractColumnTypeReturnsNullForEmptyMatch(): void
     {
@@ -1673,63 +1564,11 @@ final class SqliteSchemaParserTest extends \PHPUnit\Framework\TestCase
         self::assertSame(ColumnTypeFamily::DECIMAL, $result->typedColumns['v']->family);
     }
 
-    public function testPrimaryKeyConstraintBeforeColumnDefinitions(): void
-    {
-        $parser = new SqliteSchemaParser();
-        $sql = 'CREATE TABLE t (a INTEGER, PRIMARY KEY (a), b TEXT)';
-        $result = $parser->parse($sql);
-        self::assertNotNull($result);
-        self::assertSame(['a', 'b'], $result->columns);
-        self::assertContains('a', $result->primaryKeys);
-        self::assertSame('TEXT', $result->columnTypes['b']);
-    }
 
-    public function testConstraintPrimaryKeyBeforeColumnDefinitions(): void
-    {
-        $parser = new SqliteSchemaParser();
-        $sql = 'CREATE TABLE t (a INTEGER, CONSTRAINT pk PRIMARY KEY (a), b TEXT)';
-        $result = $parser->parse($sql);
-        self::assertNotNull($result);
-        self::assertSame(['a', 'b'], $result->columns);
-        self::assertContains('a', $result->primaryKeys);
-    }
 
-    public function testConstraintUniqueBeforeColumnDefinitions(): void
-    {
-        $parser = new SqliteSchemaParser();
-        $sql = 'CREATE TABLE t (a INTEGER, CONSTRAINT uq UNIQUE (a), b TEXT)';
-        $result = $parser->parse($sql);
-        self::assertNotNull($result);
-        self::assertSame(['a', 'b'], $result->columns);
-        self::assertArrayHasKey('unique_0', $result->uniqueConstraints);
-    }
 
-    public function testUniqueConstraintBeforeColumnDefinitions(): void
-    {
-        $parser = new SqliteSchemaParser();
-        $sql = 'CREATE TABLE t (a INTEGER, UNIQUE (a), b TEXT)';
-        $result = $parser->parse($sql);
-        self::assertNotNull($result);
-        self::assertSame(['a', 'b'], $result->columns);
-    }
 
-    public function testForeignKeyConstraintBeforeColumnDefinitions(): void
-    {
-        $parser = new SqliteSchemaParser();
-        $sql = 'CREATE TABLE t (a INTEGER, FOREIGN KEY (a) REFERENCES other(id), b TEXT)';
-        $result = $parser->parse($sql);
-        self::assertNotNull($result);
-        self::assertSame(['a', 'b'], $result->columns);
-    }
 
-    public function testCheckConstraintBeforeColumnDefinitions(): void
-    {
-        $parser = new SqliteSchemaParser();
-        $sql = 'CREATE TABLE t (a INTEGER, CHECK (a > 0), b TEXT)';
-        $result = $parser->parse($sql);
-        self::assertNotNull($result);
-        self::assertSame(['a', 'b'], $result->columns);
-    }
 
     public function testParseColumnDefinitionReturnsNullForEmptyName(): void
     {
@@ -1772,7 +1611,8 @@ final class SqliteSchemaParserTest extends \PHPUnit\Framework\TestCase
         $sql = 'CREATE TABLE t (a integer)';
         $result = $parser->parse($sql);
         self::assertNotNull($result);
-        self::assertSame('INTEGER', $result->columnTypes['a']);
+        self::assertSame('integer', $result->columnTypes['a']);
+        self::assertSame(ColumnTypeFamily::INTEGER, $result->typedColumns['a']->family);
     }
 
     public function testExtractColumnTypeMultiWordType(): void
@@ -1875,23 +1715,7 @@ final class SqliteSchemaParserTest extends \PHPUnit\Framework\TestCase
         self::assertSame(['a', 'b'], $result->primaryKeys);
     }
 
-    public function testExtractColumnTypeOnKeywordInNonTypeList(): void
-    {
-        $parser = new SqliteSchemaParser();
-        $sql = 'CREATE TABLE t (a ON DELETE CASCADE)';
-        $result = $parser->parse($sql);
-        self::assertNotNull($result);
-        self::assertArrayNotHasKey('a', $result->columnTypes);
-    }
 
-    public function testExtractColumnTypeForeignKeywordExcluded(): void
-    {
-        $parser = new SqliteSchemaParser();
-        $sql = 'CREATE TABLE t (a FOREIGN INTEGER)';
-        $result = $parser->parse($sql);
-        self::assertNotNull($result);
-        self::assertArrayNotHasKey('a', $result->columnTypes);
-    }
 
     public function testSplitColumnDefinitionsDoubleQuoteEscaped(): void
     {
@@ -1911,13 +1735,6 @@ final class SqliteSchemaParserTest extends \PHPUnit\Framework\TestCase
         self::assertSame(['a'], $result->primaryKeys);
     }
 
-    public function testParseColumnNameListSkipsEmpty(): void
-    {
-        $parser = new SqliteSchemaParser();
-        $sql = 'CREATE TABLE t (a INTEGER, b TEXT, UNIQUE (a, , b))';
-        $result = $parser->parse($sql);
-        self::assertNotNull($result);
-    }
 
     public function testMultipleConstraintsProcessedInOrder(): void
     {
@@ -2038,14 +1855,6 @@ final class SqliteSchemaParserTest extends \PHPUnit\Framework\TestCase
         self::assertSame(ColumnTypeFamily::DECIMAL, $result->typedColumns['a']->family);
     }
 
-    public function testUniqueConstraintWithEmptyColumnsNotStored(): void
-    {
-        $parser = new SqliteSchemaParser();
-        $sql = 'CREATE TABLE t (a INTEGER, UNIQUE ())';
-        $result = $parser->parse($sql);
-        self::assertNotNull($result);
-        self::assertSame([], $result->uniqueConstraints);
-    }
 
     public function testColumnTypeRestIsTrimmed(): void
     {
@@ -2056,14 +1865,6 @@ final class SqliteSchemaParserTest extends \PHPUnit\Framework\TestCase
         self::assertSame('INTEGER', $result->columnTypes['a']);
     }
 
-    public function testPrimaryKeysArrayIsNumericallyIndexed(): void
-    {
-        $parser = new SqliteSchemaParser();
-        $sql = 'CREATE TABLE t (a INTEGER PRIMARY KEY, b TEXT, c TEXT, PRIMARY KEY (a))';
-        $result = $parser->parse($sql);
-        self::assertNotNull($result);
-        self::assertSame([0], array_keys($result->primaryKeys));
-    }
 
     public function testNotNullColumnsArrayIsNumericallyIndexed(): void
     {
@@ -2083,35 +1884,8 @@ final class SqliteSchemaParserTest extends \PHPUnit\Framework\TestCase
         self::assertSame(['a'], $result->notNullColumns);
     }
 
-    public function testConstraintFollowedByColumnParsesAll(): void
-    {
-        $parser = new SqliteSchemaParser();
-        $sql = 'CREATE TABLE t (a INTEGER, FOREIGN KEY (a) REFERENCES other(id), b TEXT NOT NULL)';
-        $result = $parser->parse($sql);
-        self::assertNotNull($result);
-        self::assertSame(['a', 'b'], $result->columns);
-        self::assertContains('b', $result->notNullColumns);
-    }
 
-    public function testConstraintNamedPrimaryKeyFollowedByColumn(): void
-    {
-        $parser = new SqliteSchemaParser();
-        $sql = 'CREATE TABLE t (a INTEGER, CONSTRAINT pk PRIMARY KEY (a), b TEXT)';
-        $result = $parser->parse($sql);
-        self::assertNotNull($result);
-        self::assertSame(['a', 'b'], $result->columns);
-        self::assertSame(['a'], $result->primaryKeys);
-    }
 
-    public function testConstraintNamedUniqueFollowedByColumn(): void
-    {
-        $parser = new SqliteSchemaParser();
-        $sql = 'CREATE TABLE t (a INTEGER, CONSTRAINT uq UNIQUE (a), b TEXT)';
-        $result = $parser->parse($sql);
-        self::assertNotNull($result);
-        self::assertSame(['a', 'b'], $result->columns);
-        self::assertNotEmpty($result->uniqueConstraints);
-    }
 
     public function testMultilineCreateTableParsed(): void
     {
@@ -2147,5 +1921,76 @@ final class SqliteSchemaParserTest extends \PHPUnit\Framework\TestCase
         $result = $parser->parse($sql);
         self::assertNotNull($result);
         self::assertSame(['id', 'check_in', 'checkout_date', 'unique_value', 'constraint_name', 'foreign_key_id'], $result->columns);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function providerTablesSqliteRejects(): iterable
+    {
+        yield 'WITHOUT ROWID inside a CHECK' => ['CREATE TABLE users (id INTEGER PRIMARY KEY, value TEXT CHECK (WITHOUT ROWID))'];
+        yield 'WITHOUT ROWID inside a CHECK before the real clause' => ['CREATE TABLE users (id INTEGER PRIMARY KEY, value TEXT CHECK (WITHOUT ROWID)) WITHOUT ROWID'];
+        yield 'ON DELETE as a column type' => ['CREATE TABLE t (a ON DELETE CASCADE)'];
+        yield 'ON CONFLICT without a constraint' => ['CREATE TABLE t (id INTEGER ON CONFLICT ABORT)'];
+        yield 'ON CONFLICT after a type' => ['CREATE TABLE t (a INTEGER, b TEXT ON CONFLICT REPLACE)'];
+        yield 'FOREIGN before a type' => ['CREATE TABLE t (a FOREIGN INTEGER)'];
+        yield 'FOREIGN as a type' => ['CREATE TABLE t (a FOREIGN)'];
+        yield 'UNIQUE before a column' => ['CREATE TABLE t (a INTEGER, UNIQUE (a), b TEXT)'];
+        yield 'FOREIGN KEY before a column' => ['CREATE TABLE t (a INTEGER, FOREIGN KEY (a) REFERENCES other(id), b TEXT)'];
+        yield 'PRIMARY KEY before a column' => ['CREATE TABLE t (a INTEGER, PRIMARY KEY (a), b TEXT)'];
+        yield 'named PRIMARY KEY before a column' => ['CREATE TABLE t (a INTEGER, CONSTRAINT pk PRIMARY KEY (a), b TEXT)'];
+        yield 'named PRIMARY KEY constraint before a column' => ['CREATE TABLE t (a INTEGER, CONSTRAINT pk PRIMARY KEY (a), b TEXT)'];
+        yield 'named UNIQUE before a column' => ['CREATE TABLE t (a INTEGER, CONSTRAINT uq UNIQUE (a), b TEXT)'];
+        yield 'named UNIQUE constraint before a column' => ['CREATE TABLE t (a INTEGER, CONSTRAINT uq UNIQUE (a), b TEXT)'];
+        yield 'CHECK before a column' => ['CREATE TABLE t (a INTEGER, CHECK (a > 0), b TEXT)'];
+        yield 'FOREIGN KEY before a NOT NULL column' => ['CREATE TABLE t (a INTEGER, FOREIGN KEY (a) REFERENCES other(id), b TEXT NOT NULL)'];
+        yield 'empty column definition' => ['CREATE TABLE t (a INTEGER, , b TEXT)'];
+        yield 'empty name in a UNIQUE list' => ['CREATE TABLE t (a INTEGER, b TEXT, UNIQUE (a, , b))'];
+        yield 'UNIQUE without columns' => ['CREATE TABLE t (a INTEGER, UNIQUE ())'];
+        yield 'two primary keys' => ['CREATE TABLE t (a INTEGER PRIMARY KEY, b INTEGER, PRIMARY KEY (b))'];
+        yield 'a column and a table primary key' => ['CREATE TABLE t (a INTEGER PRIMARY KEY, b TEXT, c TEXT, PRIMARY KEY (a))'];
+        yield 'the same primary key declared twice' => ['CREATE TABLE users (id INTEGER PRIMARY KEY, PRIMARY KEY (id))'];
+        yield 'an INTEGER primary key declared twice' => ['CREATE TABLE t (id INTEGER PRIMARY KEY, PRIMARY KEY (id))'];
+        yield 'a table primary key repeating a column one' => ['CREATE TABLE t (a INTEGER PRIMARY KEY, b INTEGER NOT NULL, PRIMARY KEY (a))'];
+        yield 'a primary key repeated by a table constraint' => ['CREATE TABLE t (a INTEGER PRIMARY KEY, PRIMARY KEY (a))'];
+    }
+
+    #[DataProvider('providerTablesSqliteRejects')]
+    public function testParseRejectsTablesSqliteRejects(string $sql): void
+    {
+        self::assertNull((new SqliteSchemaParser())->parse($sql));
+    }
+
+    public function testParseAcceptsRepeatedTableOptionsAsSqliteDoes(): void
+    {
+        self::assertSame(['id'], (new SqliteSchemaParser())->parse('CREATE TABLE events (id INTEGER PRIMARY KEY) WITHOUT ROWID, WITHOUT ROWID, STRICT, STRICT')?->columns);
+    }
+
+    public function testParseAcceptsAnFts5ColumnNamedByANumberAsSqliteDoes(): void
+    {
+        self::assertSame(['42'], (new SqliteSchemaParser())->parse('CREATE VIRTUAL TABLE articles USING fts5(42)')?->columns);
+    }
+
+    public function testFromStatementReadsAnAnalyzedCreateTable(): void
+    {
+        $statement = (new SqliteStatementAnalyzer())->analyze('CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT NOT NULL)');
+        self::assertNotNull($statement);
+
+        $definition = (new SqliteSchemaParser())->fromStatement($statement);
+
+        self::assertNotNull($definition);
+        self::assertSame(['id', 'name'], $definition->columns);
+        self::assertSame(['id'], $definition->primaryKeys);
+    }
+
+    public function testFromStatementReturnsNullForOtherStatementsAndInvalidTables(): void
+    {
+        $select = (new SqliteStatementAnalyzer())->analyze('SELECT 1');
+        $invalid = (new SqliteStatementAnalyzer())->analyze('CREATE TABLE t (a, UNIQUE (b))');
+        self::assertNotNull($select);
+        self::assertNotNull($invalid);
+
+        self::assertNull((new SqliteSchemaParser())->fromStatement($select));
+        self::assertNull((new SqliteSchemaParser())->fromStatement($invalid));
     }
 }

@@ -7,6 +7,7 @@ namespace Tests\Unit\Shadow\Mutation\Table\Alter;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Tests\Fake\AnalyzedSql;
 use ZtdQuery\Platform\Sqlite\Schema\SqliteSchemaParser;
 use ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\Alter\AddColumnResolver;
 use ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\AlterTableMutation;
@@ -18,35 +19,13 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(AlterTableMutation::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\Alter\AlteredTableProjection::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Resolution\MutationTableLookup::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Dml\Expression\AssignmentColumnParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Dml\Expression\AssignmentParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Dml\Expression\ValueListParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Dml\Insert\InsertClauseParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Lexing\ExpressionSpan::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Lexing\IdentifierDecoder::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Lexing\LiteralMasker::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Lexing\OpaqueSqlSpan::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Lexing\QuotedSpan::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Lexing\TopLevelKeywordScanner::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Relation\RelationSourceParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Statement\StatementClassifier::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Statement\StatementStructure::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Statement\TargetTableParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Dml\Update\UpdateClauseParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Create\ColumnDefinitionParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Create\TableBodyParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Create\TableDefinitionBuilder::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Create\VirtualTableParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Key\ForeignKeyEntryParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Key\ForeignKeyTokens::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\SqliteColumnTypeMapper::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Key\SqliteForeignKeyDefinitionParser::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\SqliteIdentifierQuoter::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\SqliteLexerProfile::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\SqliteLexicalMasker::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\SqliteParser::class)]
 #[UsesClass(SqliteSchemaParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Relation\SqliteSelectRelationParser::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\SqliteStatementAnalyzer::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementText::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementTokens::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Create\DeclaredTable::class)]
 final class AddColumnResolverTest extends TestCase
 {
     public function testResolveAlterAddColumnProjectsDefaultAndRegistersNewSchema(): void
@@ -56,7 +35,7 @@ final class AddColumnResolverTest extends TestCase
         $registry->register('users', $definition);
         $store = new ShadowStore();
         $store->set('users', [['id' => 1, 'name' => 'Alice']]);
-        $mutation = (new AddColumnResolver($registry, new SqliteSchemaParser()))->resolveAlterAddColumn('ALTER TABLE users ADD score INTEGER DEFAULT 0', 'users', 'score INTEGER DEFAULT 0');
+        $mutation = (new AddColumnResolver($registry, new SqliteSchemaParser()))->resolveAlterAddColumn(AnalyzedSql::statement('ALTER TABLE users ADD score INTEGER DEFAULT 0'), 'ALTER TABLE users ADD score INTEGER DEFAULT 0', 'users');
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
         self::assertSame('SELECT "id", "name", 0 AS "score" FROM "users"', $mutation->resultSelect());
         self::assertSame($definition, $registry->get('users'));
@@ -73,18 +52,23 @@ final class AddColumnResolverTest extends TestCase
         $store = new ShadowStore();
         $store->set('users', [['id' => 1, 'name' => 'Alice']]);
         $this->expectException(\ZtdQuery\Exception\ColumnAlreadyExistsException::class);
-        (new AddColumnResolver($registry, new SqliteSchemaParser()))->resolveAlterAddColumn('ALTER TABLE users ADD NAME TEXT', 'users', 'NAME TEXT');
+        (new AddColumnResolver($registry, new SqliteSchemaParser()))->resolveAlterAddColumn(AnalyzedSql::statement('ALTER TABLE users ADD NAME TEXT'), 'ALTER TABLE users ADD NAME TEXT', 'users');
     }
 
-    public function testResolveAlterAddColumnRejectsMultipleColumns(): void
+    public function testAddedColumnKeepsOnlyTheAddedColumnAndReadsExistingOnesInItsExpressions(): void
     {
         $registry = new TableDefinitionRegistry();
-        $definition = new TableDefinition(['id', 'name'], ['id' => 'INTEGER', 'name' => 'TEXT'], ['id'], ['id'], []);
-        $registry->register('users', $definition);
-        $store = new ShadowStore();
-        $store->set('users', [['id' => 1, 'name' => 'Alice']]);
-        $this->expectException(\ZtdQuery\Exception\UnsupportedSqlException::class);
-        (new AddColumnResolver($registry, new SqliteSchemaParser()))->resolveAlterAddColumn('ALTER TABLE users ADD a TEXT, b TEXT', 'users', 'a TEXT, b TEXT');
-    }
+        $existing = new TableDefinition(['id', 'qty'], ['id' => 'INTEGER', 'qty' => 'INTEGER'], ['id'], ['id'], ['qty_UNIQUE' => ['qty']]);
+        $sql = 'ALTER TABLE items ADD COLUMN total INTEGER NOT NULL GENERATED ALWAYS AS (qty * 2) VIRTUAL REFERENCES totals (value)';
 
+        $added = (new AddColumnResolver($registry, new SqliteSchemaParser()))->addedColumn(AnalyzedSql::statement($sql), $existing, 'total');
+
+        self::assertNotNull($added);
+        self::assertSame(['total'], $added->columns);
+        self::assertSame(['total' => 'INTEGER'], $added->columnTypes);
+        self::assertSame(['total'], $added->notNullColumns);
+        self::assertSame(['total' => '(qty * 2)'], $added->generatedExpressions);
+        self::assertSame([], $added->uniqueConstraints);
+        self::assertSame(['total'], array_values($added->foreignKeys)[0]->columns ?? null);
+    }
 }

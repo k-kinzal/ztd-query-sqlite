@@ -20,9 +20,7 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\Alter\AlteredTableProjection::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\Alter\ColumnDefinitionEditor::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Resolution\MutationTableLookup::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Alter\AlterOperationParser::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\SqliteIdentifierQuoter::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\SqliteLexerProfile::class)]
 final class RenameResolverTest extends TestCase
 {
     public function testResolveAlterRenameTableMovesSchemaAndRowsAtApply(): void
@@ -49,7 +47,7 @@ final class RenameResolverTest extends TestCase
         $registry->register('users', $definition);
         $store = new ShadowStore();
         $store->set('users', [['id' => 1, 'name' => 'Alice']]);
-        $mutation = (new RenameResolver($registry))->resolveAlterRenameColumn('ALTER TABLE users RENAME COLUMN NAME TO label', 'users', 'NAME TO label');
+        $mutation = (new RenameResolver($registry))->resolveAlterRenameColumn('ALTER TABLE users RENAME COLUMN NAME TO label', 'users', 'NAME', 'label');
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
         self::assertSame('SELECT "id", "name" AS "label" FROM "users"', $mutation->resultSelect());
         $mutation->apply($store, [['id' => 1, 'label' => 'Alice']]);
@@ -64,7 +62,7 @@ final class RenameResolverTest extends TestCase
         $store = new ShadowStore();
         $store->set('users', [['id' => 1, 'name' => 'Alice']]);
         $this->expectException(\ZtdQuery\Exception\ColumnAlreadyExistsException::class);
-        (new RenameResolver($registry))->resolveAlterRenameColumn('ALTER TABLE users RENAME COLUMN name TO id', 'users', 'name TO id');
+        (new RenameResolver($registry))->resolveAlterRenameColumn('ALTER TABLE users RENAME COLUMN name TO id', 'users', 'name', 'id');
     }
 
     public function testDefinitionWithRenamedColumnUpdatesKeyAndValueMaps(): void

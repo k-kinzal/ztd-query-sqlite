@@ -4,17 +4,22 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\Sqlite\Connection\Parameter;
 
+use SqlParser\Lexer\LexicalException;
+use SqlParser\Sqlite\SqliteParser;
 use ZtdQuery\Platform\ParameterBindingCompiler;
 use ZtdQuery\Schema\ColumnDeclaration;
 use ZtdQuery\Schema\ColumnTypeFamily;
-use ZtdQuery\Sql\SqlTokenKind;
-use ZtdQuery\Sql\SqlTokenStream;
 
 /**
  * Compiles PDO parameter values into typed SQLite literals.
+ *
+ * The parameters are found by the SQLite lexer, and numbered as SQLite numbers them: `?NNN` is parameter NNN, and
+ * `?` the one after the largest number before it. A PDO list binds parameter N from index N - 1.
  */
 final class SqlitePdoParameterBindingCompiler implements ParameterBindingCompiler
 {
+    private static ?SqliteParser $lexer = null;
+
     /**
      * Binds the dependencies used by this operation.
      */
@@ -31,23 +36,23 @@ final class SqlitePdoParameterBindingCompiler implements ParameterBindingCompile
         if ($params === null) {
             return ['sql' => $sql, 'params' => null];
         }
+        try {
+            $tokens = (self::$lexer ??= new SqliteParser())->tokenize($sql);
+        } catch (LexicalException) {
+            return ['sql' => $sql, 'params' => $params];
+        }
 
         $replacements = [];
-        $positionalIndex = 0;
-        foreach (SqlTokenStream::tokenize($sql, \ZtdQuery\Platform\Sqlite\Sql\SqliteLexerProfile::create())->tokens() as $token) {
-            if ($token->kind !== SqlTokenKind::Parameter) {
+        $numbering = new ParameterNumbering(array_fill_keys(array_keys($params), true));
+        foreach ($tokens as $token) {
+            if ($token->name !== 'VARIABLE') {
                 continue;
             }
-            if ($token->text === '?') {
-                $parameterKey = $positionalIndex++;
-            } else {
-                $name = ltrim($token->text, ':');
-                $parameterKey = array_key_exists($name, $params) ? $name : $token->text;
-            }
-            if (!array_key_exists($parameterKey, $params)) {
+            $key = $numbering->key($token->text);
+            if ($key === null || !array_key_exists($key, $params)) {
                 continue;
             }
-            $value = $params[$parameterKey];
+            $value = $params[$key];
             $type = match (true) {
                 is_bool($value) => new ColumnDeclaration(ColumnTypeFamily::BOOLEAN, 'INTEGER'),
                 is_int($value) => new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'INTEGER'),
@@ -64,5 +69,4 @@ final class SqlitePdoParameterBindingCompiler implements ParameterBindingCompile
 
         return ['sql' => (new ParameterReplacements())->apply($sql, $replacements), 'params' => $params];
     }
-
 }

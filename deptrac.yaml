@@ -70,6 +70,14 @@ deptrac:
       collectors:
         - type: classLike
           value: ^Composer\\Autoload\\
+    - name: SqlSemantics
+      collectors:
+        - type: classLike
+          value: ^SqlSemantics\\
+    - name: SqlParser
+      collectors:
+        - type: classLike
+          value: ^SqlParser\\
   ruleset:
     Session:
       - Simulation
@@ -84,6 +92,8 @@ deptrac:
       - CoreConfig
       - Composer
     Simulation:
+      - SqlSemantics
+      - SqlParser
       - Sql
       - CoreSimulation
       - CoreContract
@@ -91,6 +101,7 @@ deptrac:
       - CoreSql
       - CoreException
     Connection:
+      - SqlParser
       - Schema
       - Sql
       - CoreSql
@@ -98,12 +109,16 @@ deptrac:
       - CoreConnection
       - CoreSchema
     Schema:
+      - SqlSemantics
+      - SqlParser
       - Sql
       - CoreContract
       - CoreConnection
       - CoreSchema
       - CoreSql
     Sql:
+      - SqlSemantics
+      - SqlParser
       - CoreContract
       - CoreSchema
       - CoreSql

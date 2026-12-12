@@ -10,54 +10,32 @@ use RuntimeException;
 use stdClass;
 use ZtdQuery\Platform\CastRenderer;
 use ZtdQuery\Platform\IdentifierQuoter;
-use ZtdQuery\Platform\Sqlite\Rewrite\FullText\SqliteFullTextSearchRewriter;
 use ZtdQuery\Platform\Sqlite\Rewrite\Transformer\SelectTransformer;
+use ZtdQuery\Platform\Sqlite\Sql\Analysis\SqliteStatementAnalyzer;
 use ZtdQuery\Platform\Sqlite\Sql\SqliteIdentifierQuoter;
-use ZtdQuery\Platform\Sqlite\Sql\SqliteLexicalMasker;
-use ZtdQuery\Platform\Sqlite\Sql\SqliteParser;
 use ZtdQuery\Platform\Sqlite\Sql\Value\SqliteCastRenderer;
 use ZtdQuery\Platform\ValueRenderer;
 use ZtdQuery\Schema\ColumnDeclaration;
 use ZtdQuery\Schema\ColumnTypeFamily;
 
 #[CoversClass(SelectTransformer::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Dml\Expression\AssignmentColumnParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Dml\Expression\AssignmentParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Dml\Expression\ValueListParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Dml\Insert\InsertClauseParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Lexing\ExpressionSpan::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Lexing\IdentifierDecoder::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Lexing\LiteralMasker::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Lexing\OpaqueSqlSpan::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Lexing\QuotedSpan::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Lexing\TopLevelKeywordScanner::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Relation\RelationSourceParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Statement\StatementClassifier::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Statement\StatementStructure::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Statement\TargetTableParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Dml\Update\UpdateClauseParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Cte\CteDependencies::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Cte\CteHeaderParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Cte\CtePrefixMerger::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Cte\CteReferences::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\FullText\FullTextColumns::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\FullText\MatchExpressionRewriter::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Index\IndexHintTokens::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\CastTypeMapper::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\ValueExpressionRenderer::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\ValueLiteralRenderer::class)]
 #[UsesClass(SqliteCastRenderer::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Cte\SqliteCteShadowComposer::class)]
-#[UsesClass(SqliteFullTextSearchRewriter::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\GeneratedColumn\SqliteGeneratedColumnProjector::class)]
 #[UsesClass(SqliteIdentifierQuoter::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Index\SqliteIndexHintStripper::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\SqliteLexerProfile::class)]
-#[UsesClass(SqliteLexicalMasker::class)]
-#[UsesClass(SqliteParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Relation\SqliteSelectRelationParser::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\SqliteValueRenderer::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Transformer\Select\ShadowCteRenderer::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Shadow\FullTextMatches::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Shadow\ShadowCtes::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Shadow\ShadowEdits::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Shadow\ShadowRelations::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Shadow\ShadowedStatement::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\SourceText::class)]
+#[UsesClass(SqliteStatementAnalyzer::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementText::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementTokens::class)]
 final class SelectTransformerTest extends \PHPUnit\Framework\TestCase
 {
     public function testEmptyTableContextReturnsOriginalSql(): void
@@ -843,5 +821,14 @@ final class SelectTransformerTest extends \PHPUnit\Framework\TestCase
         self::assertLessThan($namePos, $idPos);
         self::assertLessThan($emailPos, $namePos);
         self::assertStringContainsString('WHERE 0)', $result);
+    }
+
+    public function testTransformStatementReadsTheShadowForAnAnalyzedStatement(): void
+    {
+        $statement = (new SqliteStatementAnalyzer())->analyze('SELECT id FROM users');
+        self::assertNotNull($statement);
+        $tables = ['users' => ['rows' => [['id' => 1]], 'columns' => ['id'], 'columnTypes' => []]];
+
+        self::assertSame("WITH \"users\" AS (SELECT CAST(1 AS INTEGER) AS \"id\")\nSELECT id FROM users", (new SelectTransformer())->transformStatement($statement, $tables));
     }
 }

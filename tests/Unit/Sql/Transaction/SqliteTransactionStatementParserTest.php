@@ -8,14 +8,16 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
-use ZtdQuery\Platform\Sqlite\Sql\SqliteLexerProfile;
 use ZtdQuery\Platform\Sqlite\Sql\Transaction\SqliteTransactionStatementParser;
 use ZtdQuery\Shadow\ShadowStore;
 use ZtdQuery\Shadow\ShadowTransactions;
 
 #[CoversClass(SqliteTransactionStatementParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Transaction\TransactionTokens::class)]
-#[UsesClass(SqliteLexerProfile::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\SqliteStatementAnalyzer::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementText::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementTokens::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\TokenDecoder::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Transaction\TransactionCommand::class)]
 final class SqliteTransactionStatementParserTest extends TestCase
 {
     #[DataProvider('providerSqliteTransactionForms')]

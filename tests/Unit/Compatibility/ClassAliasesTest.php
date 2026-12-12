@@ -9,8 +9,6 @@ use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\TestCase;
 use ZtdQuery\Platform\Sqlite\Rewrite\Transformer\SelectTransformer;
-use ZtdQuery\Platform\Sqlite\SqliteParser;
-use ZtdQuery\Platform\Sqlite\SqliteQueryGuard;
 use ZtdQuery\Rewrite\QueryKind;
 
 #[CoversNothing]
@@ -18,10 +16,9 @@ use ZtdQuery\Rewrite\QueryKind;
 #[PreserveGlobalState(false)]
 final class ClassAliasesTest extends TestCase
 {
-    public function testFormerParserAndGuardNamesStillClassifySql(): void
+    public function testFormerGuardNameStillClassifiesSql(): void
     {
-        $parser = new SqliteParser();
-        $guard = new SqliteQueryGuard($parser);
+        $guard = new \ZtdQuery\Platform\Sqlite\SqliteQueryGuard();
 
         self::assertSame(QueryKind::READ, $guard->classify('SELECT id FROM users'));
     }

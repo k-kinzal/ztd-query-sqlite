@@ -17,6 +17,7 @@ use ZtdQuery\Connection\Exception\DatabaseException;
 use ZtdQuery\Connection\ResultColumn;
 use ZtdQuery\Connection\StatementInterface;
 use ZtdQuery\Exception\DuplicateKeyException;
+use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\NotNullViolationException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Platform\ResultColumnTypeResolver;
@@ -193,6 +194,15 @@ final class BehaviorTarget implements ConnectionInterface
             if ($cause instanceof UnknownSchemaException) {
                 return 'missing-table';
             }
+            if ($cause instanceof InvalidStatementException) {
+                return match ($cause->getReason()) {
+                    'unknown_table' => 'missing-table',
+                    'unknown_column' => 'missing-column',
+                    'duplicate_alias' => 'duplicate-name',
+                    'no_stored_column' => 'no-stored-column',
+                    default => 'invalid:' . $cause->getReason(),
+                };
+            }
             if ($cause instanceof PDOException) {
                 $state = $cause->errorInfo[0] ?? '';
                 $code = $cause->errorInfo[1] ?? 0;
@@ -211,6 +221,15 @@ final class BehaviorTarget implements ConnectionInterface
                 }
                 if ($state === '42P01' || $code === 1146 || str_starts_with($message, 'no such table:')) {
                     return 'missing-table';
+                }
+                if (str_starts_with($message, 'no such column:')) {
+                    return 'missing-column';
+                }
+                if (str_starts_with($message, 'duplicate WITH table name:')) {
+                    return 'duplicate-name';
+                }
+                if ($message === 'must have at least one non-generated column') {
+                    return 'no-stored-column';
                 }
                 return $state . ':' . (is_scalar($code) ? (string) $code : '') . ':' . $message;
             }

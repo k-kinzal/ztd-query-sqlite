@@ -9,7 +9,10 @@
   },
   "require": {
     "php": "^8.1",
-    "k-kinzal/ztd-query-core": "dev-main"
+    "k-kinzal/ztd-query-core": "dev-main",
+    "k-kinzal/sql-parser": "dev-main",
+    "k-kinzal/sql-semantics": "dev-main",
+    "k-kinzal/sql-semantics-sqlite": "dev-main"
   },
   "require-dev": {
     "brianium/paratest": "^7.3",

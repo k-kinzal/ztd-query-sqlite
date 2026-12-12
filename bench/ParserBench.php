@@ -5,14 +5,15 @@ declare(strict_types=1);
 namespace Bench;
 
 use PhpBench\Attributes as Benchmark;
-use ZtdQuery\Platform\Sqlite\Sql\SqliteParser;
+use SqlSemantics\Platform\Sqlite\Statement;
+use ZtdQuery\Platform\Sqlite\Sql\Analysis\SqliteStatementAnalyzer;
 
 /**
- * Measures fixed parser workloads with construction outside the timed subjects.
+ * Measures fixed analysis workloads with construction outside the timed subjects.
  */
 final class ParserBench
 {
-    private SqliteParser $parser;
+    private SqliteStatementAnalyzer $analyzer;
 
     private string $selectSql = 'SELECT u.id, u.name, o.status FROM users u JOIN orders o ON o.user_id = u.id WHERE u.id = 1';
 
@@ -23,7 +24,7 @@ final class ParserBench
      */
     public function setUp(): void
     {
-        $this->parser = new SqliteParser();
+        $this->analyzer = new SqliteStatementAnalyzer();
     }
 
     /**
@@ -31,9 +32,9 @@ final class ParserBench
      */
     #[Benchmark\BeforeMethods('setUp')]
     #[Benchmark\Revs(250)]
-    public function benchClassifySelect(): ?string
+    public function benchAnalyzeSelect(): ?Statement
     {
-        return $this->parser->classifyStatement($this->selectSql);
+        return $this->analyzer->analyze($this->selectSql);
     }
 
     /**
@@ -45,6 +46,6 @@ final class ParserBench
     #[Benchmark\Revs(250)]
     public function benchSplitInsert(): array
     {
-        return $this->parser->splitStatements($this->insertSql);
+        return $this->analyzer->split($this->insertSql);
     }
 }

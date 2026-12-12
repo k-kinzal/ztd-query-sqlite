@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\Alter;
 
+use SqlSemantics\Platform\Sqlite\Statement;
+use SqlSemantics\Span;
 use ZtdQuery\Exception\ColumnAlreadyExistsException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\SchemaParser;
+use ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementTokens;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\Mutation\ShadowMutation;
@@ -32,20 +35,19 @@ final class AddColumnResolver
      * @throws ColumnAlreadyExistsException
      * @throws UnsupportedSqlException
      */
-    public function resolveAlterAddColumn(string $sql, string $tableName, string $columnSql): ShadowMutation
+    public function resolveAlterAddColumn(Statement $statement, string $sql, string $tableName): ShadowMutation
     {
         $existing = (new \ZtdQuery\Platform\Sqlite\Shadow\Resolution\MutationTableLookup($this->registry))->definition($sql, $tableName);
-        $added = $this->schemaParser->parse('CREATE TABLE "__ztd_alter" (' . $columnSql . ')');
-        if ($added === null) {
+        $columnName = ($statement->schemaEffects()[0] ?? null)?->addedColumns[0]->name ?? null;
+        if ($columnName === null) {
             throw new UnsupportedSqlException($sql, 'Cannot parse ADD COLUMN');
         }
-        if (count($added->columns) !== 1) {
-            throw new UnsupportedSqlException($sql, 'Cannot parse ADD COLUMN');
-        }
-
-        $columnName = $added->columns[0];
         if ((new AlteredTableProjection($this->registry))->existingColumn($existing, $columnName) !== null) {
             throw new ColumnAlreadyExistsException($sql, $tableName, $columnName);
+        }
+        $added = $this->addedColumn($statement, $existing, $columnName);
+        if ($added === null) {
+            throw new UnsupportedSqlException($sql, 'Cannot parse ADD COLUMN');
         }
 
         $foreignKeys = $existing->foreignKeys;
@@ -73,5 +75,44 @@ final class AddColumnResolver
             . ' AS ' . (new AlteredTableProjection($this->registry))->quote($columnName);
 
         return (new AlteredTableProjection($this->registry))->alterMutation($sql, $tableName, $tableName, $definition, $projection);
+    }
+
+    /**
+     * Reads the added column as SQLite would declare it after the table's existing columns.
+     *
+     * The column's definition is its own text in the statement. Its generated expression or CHECK may name the
+     * existing columns, so they are declared before it; the definition kept holds the added column alone.
+     */
+    public function addedColumn(Statement $statement, TableDefinition $existing, string $columnName): ?TableDefinition
+    {
+        $tokens = new StatementTokens($statement);
+        $name = $tokens->nodes('columnname')[0] ?? null;
+        if ($name === null) {
+            return null;
+        }
+        $end = StatementTokens::span($name)->end;
+        foreach ($tokens->nodes('carglist') as $constraints) {
+            $end = max($end, StatementTokens::span($constraints)->end);
+        }
+        $columns = (new AlteredTableProjection($this->registry))->quotedColumns($existing->columns);
+        $columns[] = (new Span(StatementTokens::span($name)->start, $end))->slice($statement->toString());
+        $table = $this->schemaParser->parse('CREATE TABLE "__ztd_alter" (' . implode(', ', $columns) . ')');
+        if ($table === null || ($table->columns[count($existing->columns)] ?? null) !== $columnName) {
+            return null;
+        }
+        $only = [$columnName => true];
+
+        return new TableDefinition(
+            [$columnName],
+            array_intersect_key($table->columnTypes, $only),
+            [],
+            array_values(array_intersect($table->notNullColumns, [$columnName])),
+            [],
+            array_intersect_key($table->typedColumns, $only),
+            array_intersect_key($table->columnDefaults, $only),
+            [],
+            array_intersect_key($table->generatedExpressions, $only),
+            array_filter($table->foreignKeys, static fn ($foreignKey): bool => $foreignKey->columns === [$columnName]),
+        );
     }
 }

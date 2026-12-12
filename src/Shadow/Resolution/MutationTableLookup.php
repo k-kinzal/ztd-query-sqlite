@@ -25,6 +25,22 @@ final class MutationTableLookup
     }
 
     /**
+     * Returns the name the session holds a table under, comparing names as SQLite does; the name itself when it holds none.
+     *
+     * @param list<string> $shadowTables Names of the tables the shadow holds rows for
+     */
+    public function tableName(string $name, array $shadowTables = []): string
+    {
+        foreach ([...array_keys($this->registry->getAll()), ...array_keys($this->registry->getAllRemoved()), ...$shadowTables] as $held) {
+            if (strcasecmp($held, $name) === 0) {
+                return $held;
+            }
+        }
+
+        return $name;
+    }
+
+    /**
      * Checks shadow table lifecycle and resolves required schema definitions.
      * @throws UnknownSchemaException
      */

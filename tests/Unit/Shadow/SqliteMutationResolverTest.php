@@ -9,6 +9,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Tests\Fake\AnalyzedSql;
 use ZtdQuery\Exception\ColumnAlreadyExistsException;
 use ZtdQuery\Exception\ColumnNotFoundException;
 use ZtdQuery\Exception\UnknownSchemaException;
@@ -18,8 +19,6 @@ use ZtdQuery\Platform\Sqlite\Schema\SqliteSchemaParser;
 use ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\AlterTableMutation;
 use ZtdQuery\Platform\Sqlite\Shadow\SqliteMutationResolver;
 use ZtdQuery\Platform\Sqlite\Sql\SqliteIdentifierQuoter;
-use ZtdQuery\Platform\Sqlite\Sql\SqliteLexicalMasker;
-use ZtdQuery\Platform\Sqlite\Sql\SqliteParser;
 use ZtdQuery\Rewrite\QueryKind;
 use ZtdQuery\Schema\ColumnDeclaration;
 use ZtdQuery\Schema\ColumnTypeFamily;
@@ -48,50 +47,21 @@ use ZtdQuery\Shadow\ShadowTableState;
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Resolution\MutationTableLookup::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Resolution\RowMutationResolver::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Resolution\TableMutationResolver::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Alter\AlterOperationParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Dml\Expression\AssignmentColumnParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Dml\Expression\AssignmentParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Dml\Expression\ValueListParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Dml\Insert\InsertClauseParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Lexing\ExpressionSpan::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Lexing\IdentifierDecoder::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Lexing\LiteralMasker::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Lexing\OpaqueSqlSpan::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Lexing\QuotedSpan::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Lexing\TopLevelKeywordScanner::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Relation\RelationSourceParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Statement\StatementClassifier::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Statement\StatementStructure::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Statement\TargetTableParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Dml\Update\UpdateClauseParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Mutation\Upsert\ArithmeticExpressionParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Mutation\Upsert\ComparisonExpressionParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Mutation\Upsert\ExpressionCursor::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Mutation\Upsert\ExpressionTokenDecoder::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Mutation\Upsert\LogicalExpressionParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Mutation\Upsert\PrimaryExpressionParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Create\ColumnDefinitionParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Create\TableBodyParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Create\TableDefinitionBuilder::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Create\VirtualTableParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Key\ForeignKeyEntryParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Key\ForeignKeyTokens::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\SqliteColumnTypeMapper::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Key\SqliteForeignKeyDefinitionParser::class)]
 #[UsesClass(SqliteIdentifierQuoter::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\SqliteLexerProfile::class)]
-#[UsesClass(SqliteLexicalMasker::class)]
-#[UsesClass(SqliteParser::class)]
 #[UsesClass(SqliteSchemaParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Relation\SqliteSelectRelationParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Mutation\Upsert\SqliteUpsertExpressionParser::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Create\DeclaredTable::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Mutation\Upsert\UpsertExpressions::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\SqliteStatementAnalyzer::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementText::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementTokens::class)]
 final class SqliteMutationResolverTest extends TestCase
 {
     public function testResolveInsert(): void
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve("INSERT INTO users (id, name) VALUES (1, 'Alice')", QueryKind::WRITE_SIMULATED);
 
         self::assertInstanceOf(InsertMutation::class, $mutation);
@@ -107,7 +77,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['id', 'name'],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve("INSERT OR IGNORE INTO users (id, name) VALUES (1, 'Alice')", QueryKind::WRITE_SIMULATED);
 
         self::assertInstanceOf(InsertMutation::class, $mutation);
@@ -117,7 +87,7 @@ final class SqliteMutationResolverTest extends TestCase
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve("REPLACE INTO users (id, name) VALUES (1, 'Alice')", QueryKind::WRITE_SIMULATED);
 
         self::assertInstanceOf(ReplaceMutation::class, $mutation);
@@ -127,7 +97,7 @@ final class SqliteMutationResolverTest extends TestCase
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve("INSERT OR REPLACE INTO users (id, name) VALUES (1, 'Alice')", QueryKind::WRITE_SIMULATED);
 
         self::assertInstanceOf(ReplaceMutation::class, $mutation);
@@ -143,7 +113,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['id', 'name'],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve(
             "INSERT INTO users (id, name) VALUES (1, 'Alice') ON CONFLICT (id) DO UPDATE SET name = upper(users.name)",
             QueryKind::WRITE_SIMULATED
@@ -156,7 +126,7 @@ final class SqliteMutationResolverTest extends TestCase
     {
         $store = new ShadowStore();
         $store->ensure('users');
-        $resolver = new SqliteMutationResolver($store, new TableDefinitionRegistry(), new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, new TableDefinitionRegistry(), new SqliteSchemaParser());
         $mutation = $resolver->resolve("UPDATE users SET name = 'Bob' WHERE id = 1", QueryKind::WRITE_SIMULATED);
 
         self::assertInstanceOf(UpdateMutation::class, $mutation);
@@ -174,7 +144,7 @@ final class SqliteMutationResolverTest extends TestCase
         ));
         $store = new ShadowStore();
         $store->ensure('users');
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('DELETE FROM users WHERE id = 1', QueryKind::WRITE_SIMULATED);
 
         self::assertInstanceOf(DeleteMutation::class, $mutation);
@@ -183,7 +153,7 @@ final class SqliteMutationResolverTest extends TestCase
     public function testResolveDeleteUnknownTableThrows(): void
     {
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, new TableDefinitionRegistry(), new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, new TableDefinitionRegistry(), new SqliteSchemaParser());
 
         $this->expectException(UnknownSchemaException::class);
         $resolver->resolve('DELETE FROM unknown_table WHERE id = 1', QueryKind::WRITE_SIMULATED);
@@ -191,7 +161,7 @@ final class SqliteMutationResolverTest extends TestCase
 
     public function testResolveCreateTable(): void
     {
-        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
         $mutation = $resolver->resolve('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)', QueryKind::DDL_SIMULATED);
 
         self::assertInstanceOf(CreateTableMutation::class, $mutation);
@@ -207,7 +177,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['id', 'name'],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
 
         $this->expectException(UnsupportedSqlException::class);
         $resolver->resolve('CREATE TABLE users (id INTEGER PRIMARY KEY)', QueryKind::DDL_SIMULATED);
@@ -223,7 +193,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['id', 'name'],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY)', QueryKind::DDL_SIMULATED);
 
         self::assertInstanceOf(CreateTableMutation::class, $mutation);
@@ -239,7 +209,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['id', 'name'],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('DROP TABLE users', QueryKind::DDL_SIMULATED);
 
         self::assertInstanceOf(DropTableMutation::class, $mutation);
@@ -247,7 +217,7 @@ final class SqliteMutationResolverTest extends TestCase
 
     public function testResolveDropTableUnknownThrows(): void
     {
-        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
 
         $this->expectException(UnknownSchemaException::class);
         $resolver->resolve('DROP TABLE unknown_table', QueryKind::DDL_SIMULATED);
@@ -255,7 +225,7 @@ final class SqliteMutationResolverTest extends TestCase
 
     public function testResolveDropTableIfExists(): void
     {
-        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
         $mutation = $resolver->resolve('DROP TABLE IF EXISTS unknown_table', QueryKind::DDL_SIMULATED);
 
         self::assertInstanceOf(DropTableMutation::class, $mutation);
@@ -271,7 +241,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['id', 'name'],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE users ADD COLUMN phone TEXT', QueryKind::DDL_SIMULATED);
 
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
@@ -292,7 +262,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             ['doubled' => '(source * 2)'],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve(
             'ALTER TABLE metrics ADD COLUMN tripled INTEGER GENERATED ALWAYS AS (source * 3) STORED',
             QueryKind::DDL_SIMULATED,
@@ -318,7 +288,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             foreignKeys: ['fk_parent' => new ForeignKeyDefinition(['old_parent'], 'parents', ['id'])],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $rename = $resolver->resolve(
             'ALTER TABLE children RENAME COLUMN old_parent TO parent_id',
             QueryKind::DDL_SIMULATED,
@@ -357,7 +327,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             foreignKeys: ['foreign_0' => new ForeignKeyDefinition(['parent_id'], 'parents', ['id'])],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve(
             'ALTER TABLE children ADD COLUMN owner_id INTEGER REFERENCES owners(id) ON DELETE CASCADE',
             QueryKind::DDL_SIMULATED,
@@ -386,7 +356,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['id', 'name'],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE users DROP COLUMN email', QueryKind::DDL_SIMULATED);
 
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
@@ -402,7 +372,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['id', 'name'],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE users RENAME COLUMN name TO full_name', QueryKind::DDL_SIMULATED);
 
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
@@ -410,7 +380,7 @@ final class SqliteMutationResolverTest extends TestCase
 
     public function testResolveAlterTableUnknownThrows(): void
     {
-        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
 
         $this->expectException(UnknownSchemaException::class);
         $resolver->resolve('ALTER TABLE unknown_table ADD COLUMN x TEXT', QueryKind::DDL_SIMULATED);
@@ -418,56 +388,56 @@ final class SqliteMutationResolverTest extends TestCase
 
     public function testResolveSelectReturnsNull(): void
     {
-        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
         $mutation = $resolver->resolve('SELECT * FROM users', QueryKind::READ);
         self::assertNull($mutation);
     }
 
     public function testResolveEmptyReturnsNull(): void
     {
-        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
         $mutation = $resolver->resolve('', QueryKind::READ);
         self::assertNull($mutation);
     }
 
     public function testResolveUnsupportedReturnsNull(): void
     {
-        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
         $mutation = $resolver->resolve('CREATE INDEX idx ON t (col)', QueryKind::READ);
         self::assertNull($mutation);
     }
 
     public function testResolveUpdateWithoutTargetThrows(): void
     {
-        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
         $this->expectException(UnsupportedSqlException::class);
         $resolver->resolve('UPDATE', QueryKind::WRITE_SIMULATED);
     }
 
     public function testResolveDeleteWithoutTargetThrows(): void
     {
-        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
         $this->expectException(UnsupportedSqlException::class);
         $resolver->resolve('DELETE', QueryKind::WRITE_SIMULATED);
     }
 
     public function testResolveInsertWithoutTargetThrows(): void
     {
-        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
         $this->expectException(UnsupportedSqlException::class);
         $resolver->resolve('INSERT', QueryKind::WRITE_SIMULATED);
     }
 
     public function testResolveCreateTableWithoutTargetThrows(): void
     {
-        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
         $this->expectException(UnsupportedSqlException::class);
         $resolver->resolve('CREATE TABLE', QueryKind::DDL_SIMULATED);
     }
 
     public function testResolveDropTableWithoutTargetThrows(): void
     {
-        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
         $this->expectException(UnsupportedSqlException::class);
         $resolver->resolve('DROP TABLE', QueryKind::DDL_SIMULATED);
     }
@@ -482,7 +452,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['id'],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE users RENAME TO people', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
     }
@@ -497,7 +467,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['id'],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $this->expectException(UnsupportedSqlException::class);
         $resolver->resolve('ALTER TABLE users SOMETHING WEIRD', QueryKind::DDL_SIMULATED);
     }
@@ -512,7 +482,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['id'],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE users ADD COLUMN age INTEGER', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
     }
@@ -527,7 +497,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['id'],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE users ADD COLUMN notes', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
     }
@@ -542,7 +512,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['id', 'name'],
             ['email_UNIQUE' => ['email']],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE users DROP COLUMN email', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
     }
@@ -557,14 +527,14 @@ final class SqliteMutationResolverTest extends TestCase
             ['id', 'name'],
             ['name_UNIQUE' => ['name']],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE users RENAME COLUMN name TO full_name', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
     }
 
     public function testResolveAlterTableWithoutTargetThrows(): void
     {
-        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
         $this->expectException(UnsupportedSqlException::class);
         $resolver->resolve('ALTER TABLE', QueryKind::DDL_SIMULATED);
     }
@@ -575,7 +545,7 @@ final class SqliteMutationResolverTest extends TestCase
         $store->ensure('users');
         $store->set('users', [['id' => 1, 'name' => 'Alice']]);
         $registry = new TableDefinitionRegistry();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('DELETE FROM users WHERE id = 1', QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(DeleteMutation::class, $mutation);
     }
@@ -592,14 +562,14 @@ final class SqliteMutationResolverTest extends TestCase
         ));
         $store = new ShadowStore();
         $store->ensure('users');
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve("UPDATE users SET name = 'Bob' WHERE id = 1", QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(UpdateMutation::class, $mutation);
     }
 
     public function testResolveOnConflictWithEmptyUpdatesReturnsInsert(): void
     {
-        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
         $mutation = $resolver->resolve(
             'INSERT INTO t (id) VALUES (1) ON CONFLICT (id) DO NOTHING',
             QueryKind::WRITE_SIMULATED
@@ -617,7 +587,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['id'],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE users ADD phone TEXT', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
     }
@@ -632,7 +602,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['id'],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE users RENAME name TO full_name', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
     }
@@ -647,7 +617,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE users ADD COLUMN x', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
     }
@@ -655,7 +625,7 @@ final class SqliteMutationResolverTest extends TestCase
     public function testResolveAlterTableDropColumnUnknownThrows(): void
     {
         $registry = new TableDefinitionRegistry();
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $this->expectException(UnknownSchemaException::class);
         $resolver->resolve('ALTER TABLE missing DROP COLUMN x', QueryKind::DDL_SIMULATED);
     }
@@ -663,21 +633,21 @@ final class SqliteMutationResolverTest extends TestCase
     public function testResolveAlterTableRenameColumnUnknownThrows(): void
     {
         $registry = new TableDefinitionRegistry();
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $this->expectException(UnknownSchemaException::class);
         $resolver->resolve('ALTER TABLE missing RENAME COLUMN x TO y', QueryKind::DDL_SIMULATED);
     }
 
     public function testResolveCreateTableIfNotExistsLowercase(): void
     {
-        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
         $mutation = $resolver->resolve('create table if not exists t (id integer primary key)', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(CreateTableMutation::class, $mutation);
     }
 
     public function testResolveDropTableIfExistsLowercase(): void
     {
-        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
         $mutation = $resolver->resolve('drop table if exists nonexistent', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(DropTableMutation::class, $mutation);
     }
@@ -692,7 +662,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('alter table users add column email text', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
     }
@@ -707,7 +677,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('alter table users drop column email', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
     }
@@ -722,7 +692,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('alter table users rename to people', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
     }
@@ -737,7 +707,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('alter table users rename column name to full_name', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
     }
@@ -754,7 +724,7 @@ final class SqliteMutationResolverTest extends TestCase
         ));
         $store = new ShadowStore();
         $store->ensure('users');
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('DELETE FROM users', QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(DeleteMutation::class, $mutation);
     }
@@ -769,7 +739,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t ADD email TEXT', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
     }
@@ -784,7 +754,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t ADD COLUMN price DECIMAL(10,2)', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
     }
@@ -799,7 +769,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t ADD COLUMN note PRIMARY KEY', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
     }
@@ -815,7 +785,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
         ));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE users ADD COLUMN phone TEXT', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -840,7 +810,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['email_unique' => ['email']],
         ));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE users DROP COLUMN email', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -866,7 +836,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['name_unique' => ['name']],
         ));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE users RENAME COLUMN name TO full_name', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -894,7 +864,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
         ));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t RENAME COLUMN code TO code_new', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
         $registry->unregister('t');
@@ -916,7 +886,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['email_uq' => ['email']],
         ));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t RENAME COLUMN email TO mail', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -938,7 +908,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['id' => new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'INTEGER'), 'val' => new ColumnDeclaration(ColumnTypeFamily::FLOAT, 'REAL')],
         ));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t RENAME COLUMN val TO value', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -960,7 +930,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
         ));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t DROP COLUMN email', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -981,7 +951,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
         ));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t DROP COLUMN code', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -1003,7 +973,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['email_uq' => ['email']],
         ));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t DROP COLUMN email', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -1024,7 +994,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['name_email_uq' => ['name', 'email']],
         ));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t DROP COLUMN email', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -1046,7 +1016,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
         ));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t ADD COLUMN price DECIMAL(10,2)', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -1059,7 +1029,7 @@ final class SqliteMutationResolverTest extends TestCase
 
     public function testResolveInsertTableName(): void
     {
-        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
         $mutation = $resolver->resolve('INSERT INTO orders (id) VALUES (1)', QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(InsertMutation::class, $mutation);
         self::assertSame('orders', $mutation->tableName());
@@ -1069,7 +1039,7 @@ final class SqliteMutationResolverTest extends TestCase
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $this->expectException(UnknownSchemaException::class);
         $resolver->resolve('UPDATE t SET x = 1', QueryKind::WRITE_SIMULATED);
     }
@@ -1080,7 +1050,7 @@ final class SqliteMutationResolverTest extends TestCase
         $store->ensure('orders');
         $store->set('orders', [['id' => 1]]);
         $registry = new TableDefinitionRegistry();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('DELETE FROM orders WHERE id = 1', QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(DeleteMutation::class, $mutation);
         self::assertSame('orders', $mutation->tableName());
@@ -1098,7 +1068,7 @@ final class SqliteMutationResolverTest extends TestCase
         ));
         $store = new ShadowStore();
         $store->ensure('users');
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('delete from users where id = 1', QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(DeleteMutation::class, $mutation);
     }
@@ -1113,7 +1083,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve(
             "INSERT INTO users (id, name) VALUES (1, 'Alice') ON CONFLICT (id) DO UPDATE SET name = excluded.name",
             QueryKind::WRITE_SIMULATED
@@ -1132,7 +1102,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve("REPLACE INTO users (id, name) VALUES (1, 'Alice')", QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(ReplaceMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -1140,7 +1110,7 @@ final class SqliteMutationResolverTest extends TestCase
 
     public function testResolveCreateTableTableName(): void
     {
-        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
         $mutation = $resolver->resolve('CREATE TABLE orders (id INTEGER PRIMARY KEY)', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(CreateTableMutation::class, $mutation);
         self::assertSame('orders', $mutation->tableName());
@@ -1156,7 +1126,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('DROP TABLE users', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(DropTableMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -1172,7 +1142,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve("INSERT OR IGNORE INTO users (id, name) VALUES (1, 'x')", QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(InsertMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -1189,7 +1159,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
         ));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE old_t RENAME TO new_t', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
         self::assertSame('old_t', $mutation->tableName());
@@ -1207,7 +1177,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['id' => new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'INTEGER'), 'val' => new ColumnDeclaration(ColumnTypeFamily::TEXT, 'TEXT')],
         ));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t DROP COLUMN val', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -1230,7 +1200,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['id' => new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'INTEGER')],
         ));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t ADD COLUMN val TEXT', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -1251,7 +1221,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
         ));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t DROP COLUMN name', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -1274,7 +1244,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
         ));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t RENAME COLUMN name TO full_name', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -1289,7 +1259,7 @@ final class SqliteMutationResolverTest extends TestCase
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $result = $resolver->resolve('CREATE INDEX idx ON t (a)', QueryKind::DDL_SIMULATED);
         self::assertNull($result);
     }
@@ -1305,7 +1275,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve("UPDATE users SET name = 'Bob' WHERE id = 1", QueryKind::WRITE_SIMULATED);
         self::assertNotNull($mutation);
         self::assertInstanceOf(UpdateMutation::class, $mutation);
@@ -1323,7 +1293,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve("UPDATE users SET name = 'Bob' WHERE id = 1", QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(UpdateMutation::class, $mutation);
     }
@@ -1334,7 +1304,7 @@ final class SqliteMutationResolverTest extends TestCase
         $store->ensure('users');
         $store->set('users', [['id' => 1, 'name' => 'x']]);
         $registry = new TableDefinitionRegistry();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve("UPDATE users SET name = 'Bob' WHERE id = 1", QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(UpdateMutation::class, $mutation);
     }
@@ -1350,7 +1320,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('DELETE FROM users WHERE id = 1', QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(DeleteMutation::class, $mutation);
         self::assertSame([], $store->get('users'));
@@ -1360,7 +1330,7 @@ final class SqliteMutationResolverTest extends TestCase
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $this->expectException(UnknownSchemaException::class);
         $resolver->resolve('DELETE FROM unknown_table WHERE id = 1', QueryKind::WRITE_SIMULATED);
     }
@@ -1376,7 +1346,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve("INSERT INTO users (id, name) VALUES (1, 'a') ON CONFLICT (id) DO UPDATE SET name = excluded.name", QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(UpsertMutation::class, $mutation);
     }
@@ -1392,7 +1362,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve("INSERT OR IGNORE INTO users (id, name) VALUES (1, 'a')", QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(InsertMutation::class, $mutation);
     }
@@ -1401,7 +1371,7 @@ final class SqliteMutationResolverTest extends TestCase
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('CREATE TABLE if not exists t (id INTEGER)', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(CreateTableMutation::class, $mutation);
     }
@@ -1411,7 +1381,7 @@ final class SqliteMutationResolverTest extends TestCase
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $this->expectException(UnsupportedSqlException::class);
         $resolver->resolve('CREATE TABLE t (id INTEGER)', QueryKind::DDL_SIMULATED);
     }
@@ -1420,7 +1390,7 @@ final class SqliteMutationResolverTest extends TestCase
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $this->expectException(UnknownSchemaException::class);
         $resolver->resolve('ALTER TABLE nonexistent ADD COLUMN a INTEGER', QueryKind::DDL_SIMULATED);
     }
@@ -1430,7 +1400,7 @@ final class SqliteMutationResolverTest extends TestCase
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $this->expectException(UnsupportedSqlException::class);
         $resolver->resolve('ALTER TABLE t WHATEVER', QueryKind::DDL_SIMULATED);
     }
@@ -1446,7 +1416,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t ADD name TEXT', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -1467,7 +1437,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t RENAME old_name TO new_name', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -1489,7 +1459,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t ADD COLUMN status TEXT', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -1510,7 +1480,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t ADD COLUMN price DECIMAL(10,2)', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -1532,7 +1502,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('DELETE FROM users', QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(DeleteMutation::class, $mutation);
     }
@@ -1541,7 +1511,7 @@ final class SqliteMutationResolverTest extends TestCase
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('DROP TABLE IF EXISTS nonexistent', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(DropTableMutation::class, $mutation);
     }
@@ -1550,7 +1520,7 @@ final class SqliteMutationResolverTest extends TestCase
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $this->expectException(UnknownSchemaException::class);
         $resolver->resolve('DROP TABLE nonexistent', QueryKind::DDL_SIMULATED);
     }
@@ -1566,7 +1536,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['id', 'name'],
             ['unique_email' => ['email']],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t DROP COLUMN email', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -1589,7 +1559,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t DROP COLUMN name', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -1610,7 +1580,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             ['unique_email' => ['email'], 'unique_name' => ['name']],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t DROP COLUMN email', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -1632,7 +1602,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['old_col'],
             ['unique_old' => ['old_col']],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t RENAME COLUMN old_col TO new_col', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -1657,7 +1627,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t RENAME COLUMN old_pk TO new_pk', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -1679,7 +1649,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             ['uq_name' => ['old_name']],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t RENAME COLUMN old_name TO new_name', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -1701,7 +1671,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE old_t RENAME TO new_t', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
     }
@@ -1717,7 +1687,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('DELETE FROM users', QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(DeleteMutation::class, $mutation);
     }
@@ -1734,7 +1704,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve("INSERT INTO users (id, name) VALUES (1, 'a') ON CONFLICT DO NOTHING", QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(InsertMutation::class, $mutation);
         $mutation->apply($store, [['id' => 1, 'name' => 'ignored']]);
@@ -1752,7 +1722,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t ADD COLUMN active DEFAULT 1', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -1774,7 +1744,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t ADD COLUMN active NOT NULL', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -1796,7 +1766,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t ADD COLUMN name TEXT', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -1817,7 +1787,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t ADD COLUMN val', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -1832,7 +1802,7 @@ final class SqliteMutationResolverTest extends TestCase
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $this->expectException(UnknownSchemaException::class);
         $resolver->resolve('UPDATE users SET x = 1', QueryKind::WRITE_SIMULATED);
     }
@@ -1848,7 +1818,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve("REPLACE INTO users (id, name) VALUES (1, 'a')", QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(ReplaceMutation::class, $mutation);
         self::assertSame('users', $mutation->tableName());
@@ -1859,7 +1829,7 @@ final class SqliteMutationResolverTest extends TestCase
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('CREATE TABLE IF NOT EXISTS t (id INTEGER)', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(CreateTableMutation::class, $mutation);
     }
@@ -1869,7 +1839,7 @@ final class SqliteMutationResolverTest extends TestCase
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('DROP TABLE t', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(DropTableMutation::class, $mutation);
         self::assertSame('t', $mutation->tableName());
@@ -1886,7 +1856,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t ADD email TEXT', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -1901,7 +1871,7 @@ final class SqliteMutationResolverTest extends TestCase
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         self::assertNull($resolver->resolve('PRAGMA table_info(users)', QueryKind::READ));
     }
 
@@ -1910,7 +1880,7 @@ final class SqliteMutationResolverTest extends TestCase
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $registry->register('users', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('/* comment */ DELETE FROM users WHERE id = 1', QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(DeleteMutation::class, $mutation);
     }
@@ -1920,7 +1890,7 @@ final class SqliteMutationResolverTest extends TestCase
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $registry->register('users', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('delete from users where id = 1', QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(DeleteMutation::class, $mutation);
     }
@@ -1930,7 +1900,7 @@ final class SqliteMutationResolverTest extends TestCase
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id', 'name'], ['id' => 'INTEGER', 'name' => 'TEXT'], ['id'], [], []));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve("INSERT INTO t (id, name) VALUES (1, 'a') ON CONFLICT (id) DO UPDATE SET name = excluded.name", QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(UpsertMutation::class, $mutation);
     }
@@ -1939,7 +1909,7 @@ final class SqliteMutationResolverTest extends TestCase
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve("INSERT INTO t (id, name) VALUES (1, 'a') ON CONFLICT (id) DO UPDATE SET name = excluded.name", QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(UpsertMutation::class, $mutation);
     }
@@ -1949,7 +1919,7 @@ final class SqliteMutationResolverTest extends TestCase
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id', 'name'], ['id' => 'INTEGER', 'name' => 'TEXT'], ['id'], [], []));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve("INSERT OR IGNORE INTO t (id, name) VALUES (1, 'a')", QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(InsertMutation::class, $mutation);
     }
@@ -1958,7 +1928,7 @@ final class SqliteMutationResolverTest extends TestCase
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve("INSERT OR IGNORE INTO t (id, name) VALUES (1, 'a')", QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(InsertMutation::class, $mutation);
     }
@@ -1967,7 +1937,7 @@ final class SqliteMutationResolverTest extends TestCase
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('create table if not exists t (id integer primary key)', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(CreateTableMutation::class, $mutation);
     }
@@ -1977,7 +1947,7 @@ final class SqliteMutationResolverTest extends TestCase
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('alter table t add column name text', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -1992,7 +1962,7 @@ final class SqliteMutationResolverTest extends TestCase
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id', 'name'], ['id' => 'INTEGER', 'name' => 'TEXT'], ['id'], ['id'], ['idx_name' => ['name']]));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('alter table t drop column name', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -2007,7 +1977,7 @@ final class SqliteMutationResolverTest extends TestCase
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id', 'name'], ['id' => 'INTEGER', 'name' => 'TEXT'], ['id'], ['name'], ['idx_name' => ['name']]));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('alter table t rename column name to full_name', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -2029,7 +1999,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t RENAME COLUMN name TO full_name', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -2045,7 +2015,7 @@ final class SqliteMutationResolverTest extends TestCase
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('alter table t rename to t2', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
     }
@@ -2055,7 +2025,7 @@ final class SqliteMutationResolverTest extends TestCase
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id', 'name'], ['id' => 'INTEGER', 'name' => 'TEXT'], ['id'], [], []));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t RENAME name TO full_name', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -2070,7 +2040,7 @@ final class SqliteMutationResolverTest extends TestCase
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t ADD COLUMN name  TEXT ', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -2085,7 +2055,7 @@ final class SqliteMutationResolverTest extends TestCase
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t ADD COLUMN name PRIMARY KEY', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -2101,7 +2071,7 @@ final class SqliteMutationResolverTest extends TestCase
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t ADD COLUMN amount DECIMAL(10,2)', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -2122,7 +2092,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['id'],
             [],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t DROP COLUMN name', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -2143,7 +2113,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             ['idx_name' => ['name'], 'idx_email' => ['email']],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t DROP COLUMN name', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -2165,7 +2135,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             ['idx_combo' => ['name', 'email']],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t DROP COLUMN name', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -2187,7 +2157,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             ['idx_name' => ['name']],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t RENAME COLUMN name TO full_name', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -2208,7 +2178,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t RENAME COLUMN name TO full_name', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -2230,7 +2200,7 @@ final class SqliteMutationResolverTest extends TestCase
             ['name'],
             [],
         ));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t RENAME COLUMN name TO full_name', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -2245,7 +2215,7 @@ final class SqliteMutationResolverTest extends TestCase
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('drop table if exists nonexistent', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(DropTableMutation::class, $mutation);
     }
@@ -2255,7 +2225,7 @@ final class SqliteMutationResolverTest extends TestCase
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id', 'name'], ['id' => 'INTEGER', 'name' => 'TEXT'], ['id'], [], []));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve("UPDATE t SET name = 'Bob' WHERE id = 1", QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(UpdateMutation::class, $mutation);
     }
@@ -2266,7 +2236,7 @@ final class SqliteMutationResolverTest extends TestCase
         $registry = new TableDefinitionRegistry();
         $store->ensure('t');
         $store->set('t', [['id' => 1, 'name' => 'Alice']]);
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve("UPDATE t SET name = 'Bob' WHERE id = 1", QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(UpdateMutation::class, $mutation);
     }
@@ -2276,7 +2246,7 @@ final class SqliteMutationResolverTest extends TestCase
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id', 'name'], ['id' => 'INTEGER', 'name' => 'TEXT'], ['id'], [], []));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('DELETE FROM t WHERE id = 1', QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(DeleteMutation::class, $mutation);
     }
@@ -2287,7 +2257,7 @@ final class SqliteMutationResolverTest extends TestCase
         $registry = new TableDefinitionRegistry();
         $store->ensure('t');
         $store->set('t', [['id' => 1]]);
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('DELETE FROM t WHERE id = 1', QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(DeleteMutation::class, $mutation);
     }
@@ -2296,7 +2266,7 @@ final class SqliteMutationResolverTest extends TestCase
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('INSERT INTO t (id) VALUES (1) ON CONFLICT DO NOTHING', QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(InsertMutation::class, $mutation);
     }
@@ -2306,7 +2276,7 @@ final class SqliteMutationResolverTest extends TestCase
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t ADD COLUMN name', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -2322,21 +2292,21 @@ final class SqliteMutationResolverTest extends TestCase
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t ADD COLUMN name text', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
         $mutation->apply($store, []);
         $def = $registry->get('t');
         self::assertNotNull($def);
-        self::assertSame('TEXT', $def->columnTypes['name']);
+        self::assertSame('text', $def->columnTypes['name']);
     }
 
     public function testResolveAlterAddWithoutColumnKeywordLowercase(): void
     {
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('alter table t add email text', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
     }
@@ -2345,7 +2315,7 @@ final class SqliteMutationResolverTest extends TestCase
     {
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('create table if not exists t (id integer primary key)', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(CreateTableMutation::class, $mutation);
     }
@@ -2360,7 +2330,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('alter table t rename column name to fullname', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
         $registry->unregister('t');
@@ -2382,7 +2352,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('alter table t rename name to fullname', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
     }
@@ -2397,7 +2367,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('alter table t drop column name', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
         $registry->unregister('t');
@@ -2413,7 +2383,7 @@ final class SqliteMutationResolverTest extends TestCase
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('alter table t add column age integer', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -2421,7 +2391,7 @@ final class SqliteMutationResolverTest extends TestCase
         $def = $registry->get('t');
         self::assertNotNull($def);
         self::assertContains('age', $def->columns);
-        self::assertSame('INTEGER', $def->columnTypes['age']);
+        self::assertSame('integer', $def->columnTypes['age']);
     }
 
     public function testResolveAlterRenameToLowercaseRegex(): void
@@ -2434,7 +2404,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
             [],
         ));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('alter table t rename to t2', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
     }
@@ -2442,7 +2412,7 @@ final class SqliteMutationResolverTest extends TestCase
     public function testResolveDropTableIfExistsLowercaseRegex(): void
     {
         $registry = new TableDefinitionRegistry();
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('drop table if exists nonexistent', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(DropTableMutation::class, $mutation);
     }
@@ -2459,7 +2429,7 @@ final class SqliteMutationResolverTest extends TestCase
         ));
         $store = new ShadowStore();
         $store->ensure('t');
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('delete from t', QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(DeleteMutation::class, $mutation);
     }
@@ -2468,14 +2438,14 @@ final class SqliteMutationResolverTest extends TestCase
     {
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('alter table t add "email" text', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
     }
 
     public function testResolveCreateTableIfNotExistsWithoutExistingTable(): void
     {
-        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
         $mutation = $resolver->resolve('CREATE TABLE IF NOT EXISTS t (id INTEGER PRIMARY KEY)', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(CreateTableMutation::class, $mutation);
         self::assertSame('t', $mutation->tableName());
@@ -2485,7 +2455,7 @@ final class SqliteMutationResolverTest extends TestCase
     {
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
         $this->expectException(UnsupportedSqlException::class);
         $resolver->resolve('CREATE TABLE t (id INTEGER PRIMARY KEY)', QueryKind::DDL_SIMULATED);
     }
@@ -2495,7 +2465,7 @@ final class SqliteMutationResolverTest extends TestCase
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('alter table t add column descr varying character(100)', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -2503,7 +2473,7 @@ final class SqliteMutationResolverTest extends TestCase
         $def = $registry->get('t');
         self::assertNotNull($def);
         self::assertContains('descr', $def->columns);
-        self::assertSame('VARYING CHARACTER(100)', $def->columnTypes['descr']);
+        self::assertSame('varying character(100)', $def->columnTypes['descr']);
     }
 
     public function testResolveAlterAddColumnIfNotExistsDoesNotThrow(): void
@@ -2511,7 +2481,7 @@ final class SqliteMutationResolverTest extends TestCase
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t ADD COLUMN email TEXT', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
         $mutation->apply($store, []);
@@ -2529,7 +2499,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
         ));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t DROP COLUMN name', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
         $mutation->apply($store, []);
@@ -2547,7 +2517,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
         ));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t RENAME TO t2', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
         $mutation->apply($store, []);
@@ -2565,7 +2535,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
         ));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t RENAME COLUMN name TO fullname', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
         $mutation->apply($store, []);
@@ -2577,7 +2547,7 @@ final class SqliteMutationResolverTest extends TestCase
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve("ALTER TABLE t ADD COLUMN email\nTEXT", QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
         $registry->unregister('t');
@@ -2599,7 +2569,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
         ));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t DROP COLUMN name', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
@@ -2614,7 +2584,7 @@ final class SqliteMutationResolverTest extends TestCase
     {
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         try {
             $resolver->resolve('UPDATE t SET x = 1', QueryKind::WRITE_SIMULATED);
             self::fail('Expected an unknown schema exception.');
@@ -2628,7 +2598,7 @@ final class SqliteMutationResolverTest extends TestCase
         $store = new ShadowStore();
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         self::assertSame([], $store->getAll());
         $resolver->resolve('DELETE FROM t WHERE id = 1', QueryKind::WRITE_SIMULATED);
         self::assertArrayHasKey('t', $store->getAll());
@@ -2640,7 +2610,7 @@ final class SqliteMutationResolverTest extends TestCase
         $registry = new TableDefinitionRegistry();
         $registry->register('users', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
         $store->ensure('users');
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('  delete from users where id = 1  ', QueryKind::WRITE_SIMULATED);
         self::assertInstanceOf(DeleteMutation::class, $mutation);
     }
@@ -2650,7 +2620,7 @@ final class SqliteMutationResolverTest extends TestCase
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t ADD COLUMN val TEXT', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
         $mutation->apply($store, []);
@@ -2662,7 +2632,7 @@ final class SqliteMutationResolverTest extends TestCase
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id', 'val'], ['id' => 'INTEGER', 'val' => 'TEXT'], ['id'], [], []));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t DROP COLUMN val', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
         $mutation->apply($store, []);
@@ -2674,7 +2644,7 @@ final class SqliteMutationResolverTest extends TestCase
         $registry = new TableDefinitionRegistry();
         $registry->register('old_t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE old_t RENAME TO new_t', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
         $mutation->apply($store, []);
@@ -2686,7 +2656,7 @@ final class SqliteMutationResolverTest extends TestCase
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id', 'name'], ['id' => 'INTEGER', 'name' => 'TEXT'], ['id'], [], []));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t RENAME COLUMN name TO full_name', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
         $mutation->apply($store, []);
@@ -2698,26 +2668,20 @@ final class SqliteMutationResolverTest extends TestCase
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t RENAME TO new_table_name', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
         self::assertSame('t', $mutation->tableName());
     }
 
-    public function testResolveAlterAddColumnEmptyParensDoesNotAppendParens(): void
+    public function testResolveAlterAddColumnRejectsEmptyTypeParenthesesAsSqliteDoes(): void
     {
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
-        $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
-        $mutation = $resolver->resolve('ALTER TABLE t ADD COLUMN val INT()', QueryKind::DDL_SIMULATED);
-        self::assertInstanceOf(AlterTableMutation::class, $mutation);
-        $registry->unregister('t');
-        $mutation->apply($store, []);
-        $def = $registry->get('t');
-        self::assertNotNull($def);
-        self::assertSame('INT', $def->columnTypes['val']);
+        $this->expectException(UnsupportedSqlException::class);
+        (new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser()))->resolve('ALTER TABLE t ADD COLUMN val INT()', QueryKind::DDL_SIMULATED);
     }
+
 
     public function testResolveAlterDropColumnReindexesNotNull(): void
     {
@@ -2730,7 +2694,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
         ));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t DROP COLUMN name', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
         $registry->unregister('t');
@@ -2746,7 +2710,7 @@ final class SqliteMutationResolverTest extends TestCase
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t RENAME TO new_t', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
         $registry->unregister('t');
@@ -2765,7 +2729,7 @@ final class SqliteMutationResolverTest extends TestCase
             [],
         ));
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
         $mutation = $resolver->resolve('ALTER TABLE t DROP COLUMN b', QueryKind::DDL_SIMULATED);
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
         $registry->unregister('t');
@@ -2784,7 +2748,6 @@ final class SqliteMutationResolverTest extends TestCase
             $store,
             new TableDefinitionRegistry(),
             new SqliteSchemaParser(),
-            new SqliteParser(),
         );
 
         $this->expectException(UnknownSchemaException::class);
@@ -2801,7 +2764,6 @@ final class SqliteMutationResolverTest extends TestCase
             new ShadowStore(),
             $registry,
             new SqliteSchemaParser(),
-            new SqliteParser(),
         );
 
         $this->expectException(UnsupportedSqlException::class);
@@ -2833,7 +2795,7 @@ final class SqliteMutationResolverTest extends TestCase
         self::assertNotNull($expected);
         $registry = new TableDefinitionRegistry();
         $registry->register('records', $existing);
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, $parser, new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
 
         $mutation = $resolver->resolve(
             'ALTER TABLE records ADD COLUMN age INTEGER NOT NULL DEFAULT 7;',
@@ -2884,7 +2846,6 @@ final class SqliteMutationResolverTest extends TestCase
             new ShadowStore(),
             $registry,
             new SqliteSchemaParser(),
-            new SqliteParser(),
         );
 
         $mutation = $resolver->resolve('ALTER TABLE records DROP COLUMN legacy;', QueryKind::DDL_SIMULATED);
@@ -2927,7 +2888,6 @@ final class SqliteMutationResolverTest extends TestCase
             new ShadowStore(),
             $registry,
             new SqliteSchemaParser(),
-            new SqliteParser(),
         );
 
         $mutation = $resolver->resolve(
@@ -2964,7 +2924,6 @@ final class SqliteMutationResolverTest extends TestCase
             new ShadowStore(),
             $registry,
             new SqliteSchemaParser(),
-            new SqliteParser(),
         );
 
         $this->expectException(ColumnNotFoundException::class);
@@ -2985,7 +2944,6 @@ final class SqliteMutationResolverTest extends TestCase
             new ShadowStore(),
             $registry,
             new SqliteSchemaParser(),
-            new SqliteParser(),
         );
 
         $this->expectException(ColumnAlreadyExistsException::class);
@@ -3006,7 +2964,6 @@ final class SqliteMutationResolverTest extends TestCase
             new ShadowStore(),
             $registry,
             new SqliteSchemaParser(),
-            new SqliteParser(),
         );
 
         $caseOnly = $resolver->resolve(
@@ -3032,7 +2989,6 @@ final class SqliteMutationResolverTest extends TestCase
             new ShadowStore(),
             $registry,
             new SqliteSchemaParser(),
-            new SqliteParser(),
         );
 
         $this->expectException(UnsupportedSqlException::class);
@@ -3048,7 +3004,6 @@ final class SqliteMutationResolverTest extends TestCase
         yield 'missing add clause' => ['ALTER TABLE records ADD'];
         yield 'missing add column definition' => ['ALTER TABLE records ADD COLUMN'];
         yield 'missing drop clause' => ['ALTER TABLE records DROP'];
-        yield 'drop missing column keyword' => ['ALTER TABLE records DROP label'];
         yield 'drop missing keyword with extra token' => ['ALTER TABLE records DROP label extra'];
         yield 'unknown operation' => ['ALTER TABLE records BROKEN label TO title'];
         yield 'rename missing clause' => ['ALTER TABLE records RENAME'];
@@ -3076,7 +3031,6 @@ final class SqliteMutationResolverTest extends TestCase
             new ShadowStore(),
             $registry,
             new SqliteSchemaParser(),
-            new SqliteParser(),
         );
 
         $mutation = $resolver->resolve(
@@ -3100,7 +3054,7 @@ final class SqliteMutationResolverTest extends TestCase
         $registry = new TableDefinitionRegistry();
         $registry->register('records', $definition);
         $store = new ShadowStore();
-        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser(), new SqliteParser());
+        $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
 
         $mutation = $resolver->resolve('ALTER TABLE records RENAME TO archived;', QueryKind::DDL_SIMULATED);
 
@@ -3118,7 +3072,7 @@ final class SqliteMutationResolverTest extends TestCase
         $registry->register('records', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
         $nullParser = static::createStub(SchemaParser::class);
         $nullParser->method('parse')->willReturn(null);
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, $nullParser, new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, $nullParser);
 
         $this->expectException(UnsupportedSqlException::class);
         $resolver->resolve('ALTER TABLE records ADD COLUMN value TEXT', QueryKind::DDL_SIMULATED);
@@ -3130,9 +3084,30 @@ final class SqliteMutationResolverTest extends TestCase
         $registry->register('records', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
         $emptyParser = static::createStub(SchemaParser::class);
         $emptyParser->method('parse')->willReturn(new TableDefinition([], [], [], [], []));
-        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, $emptyParser, new SqliteParser());
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, $emptyParser);
 
         $this->expectException(UnsupportedSqlException::class);
         $resolver->resolve('ALTER TABLE records ADD COLUMN value TEXT', QueryKind::DDL_SIMULATED);
+    }
+
+    public function testResolveDropsAColumnNamedWithoutTheColumnKeywordAsSqliteDoes(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('records', new TableDefinition(['id', 'label'], ['id' => 'INTEGER', 'label' => 'TEXT'], ['id'], [], []));
+        $mutation = (new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser()))->resolve('ALTER TABLE records DROP label', QueryKind::DDL_SIMULATED);
+        self::assertInstanceOf(AlterTableMutation::class, $mutation);
+        $mutation->apply(new ShadowStore(), []);
+        self::assertSame(['id'], $registry->get('records')?->columns);
+    }
+
+    public function testResolveStatementDispatchesAnAnalyzedStatement(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('users', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
+        $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
+
+        self::assertInstanceOf(InsertMutation::class, $resolver->resolveStatement(AnalyzedSql::statement('INSERT INTO users VALUES (1)'), 'INSERT INTO users VALUES (1)'));
+        self::assertInstanceOf(DeleteMutation::class, $resolver->resolveStatement(AnalyzedSql::statement('DELETE FROM users'), 'DELETE FROM users'));
+        self::assertNull($resolver->resolveStatement(AnalyzedSql::statement('SELECT 1'), 'SELECT 1'));
     }
 }

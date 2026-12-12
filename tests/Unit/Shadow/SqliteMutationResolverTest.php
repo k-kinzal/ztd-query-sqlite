@@ -759,7 +759,7 @@ final class SqliteMutationResolverTest extends TestCase
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
     }
 
-    public function testResolveAlterTableAddColumnWithPrimaryKeyword(): void
+    public function testResolveAlterTableAddColumnRefusesAPrimaryKeyColumn(): void
     {
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(
@@ -770,8 +770,11 @@ final class SqliteMutationResolverTest extends TestCase
             [],
         ));
         $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
-        $mutation = $resolver->resolve('ALTER TABLE t ADD COLUMN note PRIMARY KEY', QueryKind::DDL_SIMULATED);
-        self::assertInstanceOf(AlterTableMutation::class, $mutation);
+
+        $this->expectException(\ZtdQuery\Exception\InvalidStatementException::class);
+        $this->expectExceptionMessage('Cannot add a PRIMARY KEY column');
+
+        $resolver->resolve('ALTER TABLE t ADD COLUMN note PRIMARY KEY', QueryKind::DDL_SIMULATED);
     }
 
     public function testResolveAlterTableAddColumnVerifyNewColumns(): void
@@ -2056,7 +2059,7 @@ final class SqliteMutationResolverTest extends TestCase
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
         $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
-        $mutation = $resolver->resolve('ALTER TABLE t ADD COLUMN name PRIMARY KEY', QueryKind::DDL_SIMULATED);
+        $mutation = $resolver->resolve('ALTER TABLE t ADD COLUMN name NOT NULL DEFAULT 0', QueryKind::DDL_SIMULATED);
         self::assertNotNull($mutation);
         $registry->unregister('t');
         $mutation->apply($store, []);

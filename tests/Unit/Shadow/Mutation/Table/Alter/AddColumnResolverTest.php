@@ -26,6 +26,7 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementText::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementTokens::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Create\DeclaredTable::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\Alter\AddedColumnRestrictions::class)]
 final class AddColumnResolverTest extends TestCase
 {
     public function testResolveAlterAddColumnProjectsDefaultAndRegistersNewSchema(): void
@@ -70,5 +71,30 @@ final class AddColumnResolverTest extends TestCase
         self::assertSame(['total' => '(qty * 2)'], $added->generatedExpressions);
         self::assertSame([], $added->uniqueConstraints);
         self::assertSame(['total'], array_values($added->foreignKeys)[0]->columns ?? null);
+    }
+
+    public function testResolveAlterAddColumnRefusesAUniqueColumnWhateverTheTableHolds(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('users', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], ['id'], []));
+
+        $this->expectException(\ZtdQuery\Exception\InvalidStatementException::class);
+        $this->expectExceptionMessage('ZTD Invalid Statement: Cannot add a UNIQUE column');
+
+        (new AddColumnResolver($registry, new SqliteSchemaParser()))->resolveAlterAddColumn(AnalyzedSql::statement('ALTER TABLE users ADD code TEXT UNIQUE'), 'ALTER TABLE users ADD code TEXT UNIQUE', 'users');
+    }
+
+    public function testResolveAlterAddColumnRefusesANotNullColumnWithoutADefaultOnlyOnceTheTableHoldsARow(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('users', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], ['id'], []));
+        $store = new ShadowStore();
+        $store->set('users', [['id' => 1]]);
+        $mutation = (new AddColumnResolver($registry, new SqliteSchemaParser()))->resolveAlterAddColumn(AnalyzedSql::statement('ALTER TABLE users ADD score INTEGER NOT NULL'), 'ALTER TABLE users ADD score INTEGER NOT NULL', 'users');
+
+        $this->expectException(\ZtdQuery\Exception\InvalidStatementException::class);
+        $this->expectExceptionMessage('ZTD Invalid Statement: Cannot add a NOT NULL column with default value NULL');
+
+        $mutation->apply($store, [['id' => 1, 'score' => null]]);
     }
 }

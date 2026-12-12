@@ -282,13 +282,16 @@ final class TableMutationResolverTest extends TestCase
         self::assertInstanceOf(AlterTableMutation::class, $mutation);
     }
 
-    public function testResolveAlterTableAddColumnWithPrimaryKeyword(): void
+    public function testResolveAlterTableAddColumnRefusesAPrimaryKeyColumn(): void
     {
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
         $resolver = new TableMutationResolver($registry, new SqliteSchemaParser());
-        $mutation = AnalyzedSql::resolveAlterTable($resolver, 'ALTER TABLE t ADD COLUMN note PRIMARY KEY');
-        self::assertInstanceOf(AlterTableMutation::class, $mutation);
+
+        $this->expectException(InvalidStatementException::class);
+        $this->expectExceptionMessage('Cannot add a PRIMARY KEY column');
+
+        AnalyzedSql::resolveAlterTable($resolver, 'ALTER TABLE t ADD COLUMN note PRIMARY KEY');
     }
 
     public function testResolveAlterTableAddColumnVerifyNewColumns(): void

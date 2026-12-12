@@ -7,6 +7,7 @@ namespace ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\Alter;
 use SqlSemantics\Platform\Sqlite\Statement;
 use SqlSemantics\Span;
 use ZtdQuery\Exception\ColumnAlreadyExistsException;
+use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\SchemaParser;
 use ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementTokens;
@@ -33,15 +34,17 @@ final class AddColumnResolver
     /**
      * Builds a schema and row projection for adding a column.
      * @throws ColumnAlreadyExistsException
+     * @throws InvalidStatementException When SQLite refuses to add the column to any table
      * @throws UnsupportedSqlException
      */
     public function resolveAlterAddColumn(Statement $statement, string $sql, string $tableName): ShadowMutation
     {
         $existing = (new \ZtdQuery\Platform\Sqlite\Shadow\Resolution\MutationTableLookup($this->registry))->definition($sql, $tableName);
-        $columnName = ($statement->schemaEffects()[0] ?? null)?->addedColumns[0]->name ?? null;
-        if ($columnName === null) {
+        $column = ($statement->schemaEffects()[0] ?? null)?->addedColumns[0] ?? null;
+        if ($column === null) {
             throw new UnsupportedSqlException($sql, 'Cannot parse ADD COLUMN');
         }
+        $columnName = $column->name;
         if ((new AlteredTableProjection($this->registry))->existingColumn($existing, $columnName) !== null) {
             throw new ColumnAlreadyExistsException($sql, $tableName, $columnName);
         }
@@ -49,6 +52,8 @@ final class AddColumnResolver
         if ($added === null) {
             throw new UnsupportedSqlException($sql, 'Cannot parse ADD COLUMN');
         }
+        $restrictions = new AddedColumnRestrictions();
+        $restrictions->assertAddable($column, $sql);
 
         $foreignKeys = $existing->foreignKeys;
         foreach ($added->foreignKeys as $name => $foreignKey) {
@@ -74,7 +79,9 @@ final class AddColumnResolver
         $projection[] = ($added->columnDefaults[$columnName] ?? 'NULL')
             . ' AS ' . (new AlteredTableProjection($this->registry))->quote($columnName);
 
-        return (new AlteredTableProjection($this->registry))->alterMutation($sql, $tableName, $tableName, $definition, $projection);
+        $populatedRefusal = $restrictions->refusedWhenPopulated($column, $added->foreignKeys !== []);
+
+        return (new AlteredTableProjection($this->registry))->alterMutation($sql, $tableName, $tableName, $definition, $projection, $populatedRefusal);
     }
 
     /**

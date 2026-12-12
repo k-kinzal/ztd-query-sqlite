@@ -28,6 +28,7 @@ final class AlteredTableProjection
     /**
      * @throws UnsupportedSqlException
      * @param list<string> $projection
+     * @param string|null $populatedRefusal Why SQLite refuses the statement when the table holds a row, or null when it does not
      */
     public function alterMutation(
         string $sql,
@@ -35,6 +36,7 @@ final class AlteredTableProjection
         string $targetTable,
         TableDefinition $definition,
         array $projection,
+        ?string $populatedRefusal = null,
     ): AlterTableMutation {
         if ($projection === []) {
             throw new UnsupportedSqlException($sql, 'ALTER TABLE would remove every column');
@@ -47,6 +49,7 @@ final class AlteredTableProjection
             $definition,
             $this->registry,
             'SELECT ' . implode(', ', $projection) . ' FROM ' . $this->quote($sourceTable),
+            $populatedRefusal,
         );
     }
 

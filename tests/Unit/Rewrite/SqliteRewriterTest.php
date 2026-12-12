@@ -86,6 +86,10 @@ use ZtdQuery\Shadow\ShadowTableState;
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\TableDeclarations::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\TokenDecoder::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Transaction\TransactionCommand::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\CheckExpressions::class)]
+#[UsesClass(\ZtdQuery\Rewrite\FirstBrokenCheckSelect::class)]
+#[UsesClass(\ZtdQuery\Schema\CheckConstraint::class)]
+#[UsesClass(\ZtdQuery\Exception\Constraint\CheckViolationException::class)]
 final class SqliteRewriterTest extends \PHPUnit\Framework\TestCase
 {
     public function testSelectReturnsReadKind(): void
@@ -1154,5 +1158,57 @@ final class SqliteRewriterTest extends \PHPUnit\Framework\TestCase
         $second = $rewriter->rewrite("INSERT INTO users(name) VALUES ('Bob')");
         self::assertStringContainsString('SELECT 1 AS "id"', $first->sql());
         self::assertStringContainsString('SELECT 2 AS "id"', $second->sql());
+    }
+    public function testCheckQueryAnswersTheFirstBrokenConstraintOverTheShadowedRows(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('t', new TableDefinition(['qty'], ['qty' => 'INTEGER'], [], [], []));
+        $store = new ShadowStore();
+        $store->set('t', [['qty' => 5], ['qty' => 20]]);
+        $rewriter = new SqliteRewriter($store, $registry, new SqliteSchemaParser());
+        $query = $rewriter->checkQuery('t', [3 => new \ZtdQuery\Schema\CheckConstraint('a', 'qty > 0'), 7 => new \ZtdQuery\Schema\CheckConstraint('b', 'qty < 9')]);
+        $statement = (new PDO('sqlite::memory:'))->query($query);
+        self::assertNotFalse($statement);
+        self::assertSame(7, (int) $statement->fetchColumn());
+    }
+
+    public function testCheckViolationRefusesAWriteWithTheNameOrTheCondition(): void
+    {
+        $rewriter = new SqliteRewriter(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
+        $named = $rewriter->checkViolation('INSERT INTO t VALUES (-1)', 't', new \ZtdQuery\Schema\CheckConstraint('positive', 'qty > 0'), false);
+        $unnamed = $rewriter->checkViolation('INSERT INTO t VALUES (-1)', 't', new \ZtdQuery\Schema\CheckConstraint(null, 'qty > 0'), false);
+        self::assertInstanceOf(\ZtdQuery\Exception\Constraint\CheckViolationException::class, $named);
+        self::assertSame('CHECK constraint failed: positive', $named->getMessage());
+        self::assertSame('23000', $named->getSqlState());
+        self::assertSame(19, $named->getDriverErrorCode());
+        self::assertSame('CHECK constraint failed: qty > 0', $unnamed->getMessage());
+    }
+
+    public function testCheckViolationRefusesAnAddedColumnWithoutTheName(): void
+    {
+        $rewriter = new SqliteRewriter(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
+        $refusal = $rewriter->checkViolation('ALTER TABLE t ADD COLUMN q INT DEFAULT -1 CHECK (q > 0)', 't', new \ZtdQuery\Schema\CheckConstraint(null, 'q > 0'), true);
+        self::assertInstanceOf(\ZtdQuery\Exception\Constraint\CheckViolationException::class, $refusal);
+        self::assertSame('CHECK constraint failed', $refusal->getMessage());
+        self::assertSame('HY000', $refusal->getSqlState());
+        self::assertSame(1, $refusal->getDriverErrorCode());
+    }
+
+    public function testCheckViolationRefusesOrIgnoreAsUnsupported(): void
+    {
+        $rewriter = new SqliteRewriter(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
+        $refusal = $rewriter->checkViolation('INSERT OR IGNORE INTO t VALUES (-1)', 't', new \ZtdQuery\Schema\CheckConstraint(null, 'qty > 0'), false);
+        self::assertInstanceOf(UnsupportedSqlException::class, $refusal);
+    }
+
+    #[TestWith(['INSERT OR IGNORE INTO t VALUES (1)', true])]
+    #[TestWith(['UPDATE OR IGNORE t SET a = 1', true])]
+    #[TestWith(['INSERT OR REPLACE INTO t VALUES (1)', false])]
+    #[TestWith(['INSERT INTO t VALUES (1)', false])]
+    #[TestWith(['NOT SQL', false])]
+    public function testIgnoresRowsAnswersWhetherTheWriteSaysOrIgnore(string $sql, bool $expected): void
+    {
+        $rewriter = new SqliteRewriter(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
+        self::assertSame($expected, $rewriter->ignoresRows($sql));
     }
 }

@@ -7,6 +7,8 @@ namespace ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\Alter;
 use ZtdQuery\Exception\ColumnAlreadyExistsException;
 use ZtdQuery\Exception\ColumnNotFoundException;
 use ZtdQuery\Exception\UnsupportedSqlException;
+use ZtdQuery\Platform\Sqlite\Sql\Analysis\CheckExpressions;
+use ZtdQuery\Schema\CheckConstraint;
 use ZtdQuery\Schema\Key\ForeignKeyDefinition;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
@@ -103,6 +105,14 @@ final class RenameResolver
                     $newName,
                 ),
                 $existing->foreignKeys,
+            ),
+            checkConstraints: array_map(
+                static fn (CheckConstraint $check): CheckConstraint => new CheckConstraint(
+                    $check->name,
+                    (new CheckExpressions())->renamed($check->expression, $oldName, $newName),
+                    $check->enforced,
+                ),
+                $existing->checkConstraints,
             ),
         );
     }

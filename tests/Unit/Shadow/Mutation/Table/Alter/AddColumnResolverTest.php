@@ -32,6 +32,8 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementTokens::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Create\DeclaredTable::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\Alter\AddedColumnRestrictions::class)]
+#[UsesClass(\ZtdQuery\Schema\CheckConstraint::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\CheckExpressions::class)]
 final class AddColumnResolverTest extends TestCase
 {
     public function testResolveAlterAddColumnProjectsDefaultAndRegistersNewSchema(): void
@@ -179,5 +181,21 @@ final class AddColumnResolverTest extends TestCase
         $this->expectExceptionMessage('ZTD Invalid Statement: Cannot add a NOT NULL column with default value NULL');
 
         $mutation->apply($store, [['id' => 1, 'score' => null]]);
+    }
+
+    public function testResolveAlterAddColumnKeepsTheChecksOfTheTableAndAddsThoseOfTheColumn(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $kept = new \ZtdQuery\Schema\CheckConstraint('positive', 'id > 0');
+        $registry->register('items', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], ['id'], [], checkConstraints: [$kept]));
+        $sql = 'ALTER TABLE items ADD COLUMN qty INTEGER DEFAULT 1 CONSTRAINT stocked CHECK (qty >= 0)';
+        $mutation = (new AddColumnResolver($registry, new SqliteSchemaParser()))->resolveAlterAddColumn(AnalyzedSql::statement($sql), $sql, 'items');
+        $mutation->apply(new ShadowStore(), []);
+        $definition = $registry->get('items');
+        self::assertNotNull($definition);
+        $checks = $definition->checkConstraints;
+        self::assertSame($kept, $checks[0]);
+        self::assertSame('stocked', $checks[1]->name);
+        self::assertSame('qty >= 0', $checks[1]->expression);
     }
 }

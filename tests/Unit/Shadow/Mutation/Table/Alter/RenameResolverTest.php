@@ -21,6 +21,10 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\Alter\ColumnDefinitionEditor::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Resolution\MutationTableLookup::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\SqliteIdentifierQuoter::class)]
+#[UsesClass(\ZtdQuery\Schema\CheckConstraint::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\CheckExpressions::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\SqliteStatementAnalyzer::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementText::class)]
 final class RenameResolverTest extends TestCase
 {
     public function testResolveAlterRenameTableMovesSchemaAndRowsAtApply(): void
@@ -93,4 +97,12 @@ final class RenameResolverTest extends TestCase
         self::assertSame(ReferentialAction::Cascade, $result->foreignKeys['fk']->onDelete);
     }
 
+    public function testDefinitionWithRenamedColumnRenamesTheColumnInTheChecks(): void
+    {
+        $definition = new TableDefinition(['a', 'b'], [], [], [], [], checkConstraints: [new \ZtdQuery\Schema\CheckConstraint('x', 'a > b AND "a" < 9', false)]);
+        $result = (new RenameResolver(new TableDefinitionRegistry()))->definitionWithRenamedColumn($definition, 'a', 'c');
+        self::assertSame('x', $result->checkConstraints[0]->name);
+        self::assertSame('c > b AND "c" < 9', $result->checkConstraints[0]->expression);
+        self::assertFalse($result->checkConstraints[0]->enforced);
+    }
 }

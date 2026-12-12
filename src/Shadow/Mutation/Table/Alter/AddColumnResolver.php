@@ -79,6 +79,7 @@ final class AddColumnResolver
             $existing->identityStrategies,
             array_merge($existing->generatedExpressions, $added->generatedExpressions),
             $foreignKeys,
+            checkConstraints: [...$existing->checkConstraints, ...$added->checkConstraints],
         );
         $projection = (new AlteredTableProjection($this->registry))->quotedColumns($existing->columns);
         $projection[] = $this->addedValue($existing, $added, $columnName)
@@ -157,6 +158,7 @@ final class AddColumnResolver
             [],
             array_intersect_key($table->generatedExpressions, $only),
             array_filter($table->foreignKeys, static fn ($foreignKey): bool => $foreignKey->columns === [$columnName]),
+            checkConstraints: $table->checkConstraints,
         );
     }
 }

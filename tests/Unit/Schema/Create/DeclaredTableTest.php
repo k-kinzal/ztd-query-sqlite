@@ -24,6 +24,8 @@ use ZtdQuery\Schema\Key\ReferentialAction;
 #[UsesClass(StatementTokens::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\SqliteStatementAnalyzer::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementText::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\CheckExpressions::class)]
+#[UsesClass(\ZtdQuery\Schema\CheckConstraint::class)]
 final class DeclaredTableTest extends TestCase
 {
     public function testDefinitionConvertsTheDeclarationOfACreateTable(): void
@@ -81,6 +83,25 @@ final class DeclaredTableTest extends TestCase
 
         self::assertEquals(new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'INT', true), $definition->typedColumns['a'] ?? null);
         self::assertTrue(($definition->typedColumns['b'] ?? null)?->strict);
+    }
+
+    public function testTypedDeclaresAColumnStrictOnlyInAStrictTable(): void
+    {
+        $table = new DeclaredTable();
+
+        self::assertEquals(new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'INT', true), $table->typed('INT', true));
+        self::assertFalse($table->typed('INT', false)->strict);
+    }
+
+    public function testDefinitionReadsTheCheckConstraints(): void
+    {
+        $statement = AnalyzedSql::statement('CREATE TABLE t (qty INT CHECK (qty >= 0), CONSTRAINT cap CHECK (qty < 100))');
+
+        $definition = (new DeclaredTable())->definition($statement->declarations()[0], $statement);
+
+        self::assertNotNull($definition);
+        self::assertSame([null, 'cap'], array_map(static fn (\ZtdQuery\Schema\CheckConstraint $check): ?string => $check->name, $definition->checkConstraints));
+        self::assertSame(['qty >= 0', 'qty < 100'], array_map(static fn (\ZtdQuery\Schema\CheckConstraint $check): string => $check->expression, $definition->checkConstraints));
     }
 
     public function testUniqueConstraintsNamesColumnAndTableConstraints(): void

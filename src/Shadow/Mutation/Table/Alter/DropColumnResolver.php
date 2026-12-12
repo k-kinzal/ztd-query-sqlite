@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\Alter;
 
 use ZtdQuery\Exception\ColumnNotFoundException;
+use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnsupportedSqlException;
+use ZtdQuery\Platform\Sqlite\Sql\Analysis\CheckExpressions;
 use ZtdQuery\Schema\Key\ForeignKeyDefinition;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
@@ -29,6 +31,7 @@ final class DropColumnResolver
     /**
      * Builds a schema and row projection for removing a column.
      * @throws ColumnNotFoundException
+     * @throws InvalidStatementException
      * @throws UnsupportedSqlException
      */
     public function resolveAlterDropColumn(string $sql, string $tableName, string $requestedName): ShadowMutation
@@ -39,6 +42,15 @@ final class DropColumnResolver
             throw new ColumnNotFoundException($sql, $tableName, $requestedName);
         }
 
+        foreach ($existing->checkConstraints as $check) {
+            if ((new CheckExpressions())->references($check->expression, $columnName)) {
+                throw new InvalidStatementException(
+                    $sql,
+                    'alter_drop_column',
+                    sprintf('error in table %s after drop column: no such column: %s', $tableName, $columnName),
+                );
+            }
+        }
         $definition = $this->definitionWithoutColumn($existing, $columnName);
 
         return (new AlteredTableProjection($this->registry))->alterMutation(
@@ -90,6 +102,7 @@ final class DropColumnResolver
             $newIdentityStrategies,
             $newGeneratedExpressions,
             $newForeignKeys,
+            checkConstraints: $existing->checkConstraints,
         );
 
     }

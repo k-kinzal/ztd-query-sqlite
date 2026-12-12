@@ -29,9 +29,11 @@ use ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementTokens;
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Transformer\Select\ShadowCteRenderer::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\SqliteIdentifierQuoter::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\CastTypeMapper::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\Affinity::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\ColumnStorage::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Projection\StoredRow::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\SqliteCastRenderer::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\SqliteValueRenderer::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\ValueExpressionRenderer::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\ValueLiteralRenderer::class)]
 final class ShadowCtesTest extends TestCase
 {
@@ -44,7 +46,7 @@ final class ShadowCtesTest extends TestCase
         ]), new SqliteStatementAnalyzer());
 
         self::assertSame([
-            '"users" AS (SELECT CAST(1 AS INTEGER) AS "id")',
+            '"users" AS (SELECT 1 AS "id")',
             '"active" AS (SELECT * FROM users WHERE id > 0)',
         ], $ctes->for(AnalyzedSql::statement('SELECT * FROM active, Users')));
     }
@@ -84,7 +86,7 @@ final class ShadowCtesTest extends TestCase
         ]), new SqliteStatementAnalyzer());
         $pending = [];
 
-        self::assertSame('"logs" AS (SELECT CAST(\'a\' AS TEXT) AS "message")', $ctes->definition('LOGS', $pending));
+        self::assertSame('"logs" AS (SELECT \'a\' AS "message")', $ctes->definition('LOGS', $pending));
         self::assertNull($ctes->definition('empty', $pending));
         self::assertNull($ctes->definition('missing', $pending));
         self::assertSame([], $pending);

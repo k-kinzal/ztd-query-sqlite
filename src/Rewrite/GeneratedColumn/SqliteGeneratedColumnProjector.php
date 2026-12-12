@@ -5,9 +5,15 @@ declare(strict_types=1);
 namespace ZtdQuery\Platform\Sqlite\Rewrite\GeneratedColumn;
 
 use ZtdQuery\Platform\IdentifierQuoter;
+use ZtdQuery\Platform\Sqlite\Sql\Value\Affinity;
+use ZtdQuery\Platform\Sqlite\Sql\Value\ColumnStorage;
+use ZtdQuery\Schema\ColumnDeclaration;
 
 /**
  * Recomputes database-generated columns from a complete base-row projection.
+ *
+ * A generated value is converted by its column's affinity, as a stored value is
+ * (https://www.sqlite.org/gencol.html).
  */
 final class SqliteGeneratedColumnProjector
 {
@@ -26,8 +32,9 @@ final class SqliteGeneratedColumnProjector
     /**
      * @param array<int, string> $columns
      * @param array<string, string> $generatedExpressions
+     * @param array<string, ColumnDeclaration> $columnTypes
      */
-    public function project(string $sourceSql, array $columns, array $generatedExpressions): string
+    public function project(string $sourceSql, array $columns, array $generatedExpressions, array $columnTypes = []): string
     {
         if ($generatedExpressions === []) {
             return $sourceSql;
@@ -38,9 +45,12 @@ final class SqliteGeneratedColumnProjector
         foreach ($columns as $column) {
             $quotedColumn = $this->quoter->quote($column);
             $expression = $generatedExpressions[$column] ?? null;
-            $selects[] = $expression === null
-                ? "$sourceAlias.$quotedColumn AS $quotedColumn"
-                : "$expression AS $quotedColumn";
+            $affinity = Affinity::of($columnTypes[$column] ?? null);
+            $selects[] = match (true) {
+                $expression === null => "$sourceAlias.$quotedColumn AS $quotedColumn",
+                $affinity === Affinity::Blob => "$expression AS $quotedColumn",
+                default => (new ColumnStorage())->converted("+$expression", $affinity) . " AS $quotedColumn",
+            };
         }
 
         return 'SELECT ' . implode(', ', $selects) . " FROM ($sourceSql) AS $sourceAlias";

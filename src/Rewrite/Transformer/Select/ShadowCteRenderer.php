@@ -60,20 +60,22 @@ final class ShadowCteRenderer
             ? $this->renderEmptyTable($projectionColumns, $columnTypes)
             : implode(' UNION ALL ', $selects);
 
-        return $this->wrapCte($this->quoter->quote($tableName), $baseSql, $projectionColumns, $generatedExpressions);
+        return $this->wrapCte($this->quoter->quote($tableName), $baseSql, $projectionColumns, $generatedExpressions, $columnTypes);
     }
 
     /**
      * @param array<int, string> $columns
      * @param array<string, string> $generatedExpressions
+     * @param array<string, ColumnDeclaration> $columnTypes
      */
     public function wrapCte(
         string $quotedTable,
         string $baseSql,
         array $columns,
         array $generatedExpressions,
+        array $columnTypes = [],
     ): string {
-        $sql = $this->generatedColumnProjector->project($baseSql, $columns, $generatedExpressions);
+        $sql = $this->generatedColumnProjector->project($baseSql, $columns, $generatedExpressions, $columnTypes);
 
         return "$quotedTable AS ($sql)";
     }

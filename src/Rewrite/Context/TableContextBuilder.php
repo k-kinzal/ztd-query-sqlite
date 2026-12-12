@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\Sqlite\Rewrite\Context;
 
+use ZtdQuery\Platform\Sqlite\Shadow\Resolution\RowKey;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Schema\ViewDefinitionSet;
@@ -39,6 +40,7 @@ final class TableContextBuilder
      *     identityStrategies: array<string, \ZtdQuery\Schema\Key\IdentityGenerationStrategy>,
      *     generatedExpressions: array<string, string>,
      *     primaryKeys: array<int, string>,
+     *     rowKey: array<int, string>,
      *     candidateKeys: array<string, array<int, string>>
      * }>
      */
@@ -61,6 +63,7 @@ final class TableContextBuilder
                     'identityStrategies' => [],
                     'generatedExpressions' => [],
                     'primaryKeys' => [],
+                    'rowKey' => $columns,
                     'candidateKeys' => [],
                 ];
             }
@@ -96,6 +99,7 @@ final class TableContextBuilder
      *     identityStrategies: array<string, \ZtdQuery\Schema\Key\IdentityGenerationStrategy>,
      *     generatedExpressions: array<string, string>,
      *     primaryKeys: array<int, string>,
+     *     rowKey: array<int, string>,
      *     candidateKeys: array<string, array<int, string>>
      * }
      */
@@ -109,6 +113,7 @@ final class TableContextBuilder
             'identityStrategies' => $definition->identityStrategies,
             'generatedExpressions' => $definition->generatedExpressions,
             'primaryKeys' => $definition->primaryKeys,
+            'rowKey' => (new RowKey())->of($definition),
             'candidateKeys' => $definition->candidateKeys()->keys(),
         ];
     }

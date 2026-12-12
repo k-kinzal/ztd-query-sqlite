@@ -11,6 +11,10 @@ use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\SchemaParser;
 use ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementTokens;
+use ZtdQuery\Platform\Sqlite\Sql\Value\Affinity;
+use ZtdQuery\Platform\Sqlite\Sql\Value\ColumnStorage;
+use ZtdQuery\Platform\Sqlite\Sql\Value\LinkedSqlite;
+use ZtdQuery\Platform\Sqlite\Sql\Value\ValueLiteralRenderer;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\Mutation\ShadowMutation;
@@ -27,7 +31,8 @@ final class AddColumnResolver
      */
     public function __construct(
         private TableDefinitionRegistry $registry,
-        private SchemaParser $schemaParser
+        private SchemaParser $schemaParser,
+        private ?LinkedSqlite $sqlite = null,
     ) {
     }
 
@@ -76,7 +81,7 @@ final class AddColumnResolver
             $foreignKeys,
         );
         $projection = (new AlteredTableProjection($this->registry))->quotedColumns($existing->columns);
-        $projection[] = ($added->columnDefaults[$columnName] ?? 'NULL')
+        $projection[] = $this->addedValue($existing, $added, $columnName)
             . ' AS ' . (new AlteredTableProjection($this->registry))->quote($columnName);
 
         $populatedRefusal = $restrictions->refusedWhenPopulated($column, $added->foreignKeys !== []);
@@ -85,10 +90,41 @@ final class AddColumnResolver
     }
 
     /**
+     * Renders the value each existing row takes in the added column: its default, or NULL.
+     *
+     * A column added to a STRICT table is checked against the rows the table holds, as SQLite checks it: a default
+     * the column cannot store fails with `type mismatch on DEFAULT`, and a generated value it cannot store with the
+     * message the linked SQLite gives for it ({@see LinkedSqlite}), which differs between releases. The check is read
+     * off each row, so a table without rows takes any column.
+     */
+    public function addedValue(TableDefinition $existing, TableDefinition $added, string $columnName): string
+    {
+        $default = $added->columnDefaults[$columnName] ?? 'NULL';
+        $type = $added->typedColumns[$columnName] ?? null;
+        $first = $existing->columns[0] ?? null;
+        if ($type === null || !$type->strict || $first === null) {
+            return $default;
+        }
+        $storage = new ColumnStorage();
+        $generated = $added->generatedExpressions[$columnName] ?? null;
+        $value = $storage->converted('+(' . ($generated ?? $default) . ')', Affinity::of($type));
+        $conforms = $storage->conforms($value, $type->nativeType);
+        $refusal = $generated === null ? 'type mismatch on DEFAULT' : ($this->sqlite ?? LinkedSqlite::linked())->addedGeneratedRefusal;
+        if ($conforms === null || $refusal === null) {
+            return $default;
+        }
+        $row = ' || substr(typeof(' . (new AlteredTableProjection($this->registry))->quote($first) . '), 1, 0)';
+
+        return "CASE WHEN $conforms THEN " . ($generated === null ? $value : 'NULL') . ' ELSE '
+            . $storage->raise((new ValueLiteralRenderer())->quoteValue($refusal) . $row) . ' END';
+    }
+
+    /**
      * Reads the added column as SQLite would declare it after the table's existing columns.
      *
      * The column's definition is its own text in the statement. Its generated expression or CHECK may name the
-     * existing columns, so they are declared before it; the definition kept holds the added column alone.
+     * existing columns, so they are declared before it; the definition kept holds the added column alone. A column
+     * added to a STRICT table is declared in a STRICT table, so that it is strict too.
      */
     public function addedColumn(Statement $statement, TableDefinition $existing, string $columnName): ?TableDefinition
     {
@@ -103,7 +139,8 @@ final class AddColumnResolver
         }
         $columns = (new AlteredTableProjection($this->registry))->quotedColumns($existing->columns);
         $columns[] = (new Span(StatementTokens::span($name)->start, $end))->slice($statement->toString());
-        $table = $this->schemaParser->parse('CREATE TABLE "__ztd_alter" (' . implode(', ', $columns) . ')');
+        $strict = array_filter($existing->typedColumns, static fn ($type): bool => $type->strict) !== [];
+        $table = $this->schemaParser->parse('CREATE TABLE "__ztd_alter" (' . implode(', ', $columns) . ')' . ($strict ? ' STRICT' : ''));
         if ($table === null || ($table->columns[count($existing->columns)] ?? null) !== $columnName) {
             return null;
         }

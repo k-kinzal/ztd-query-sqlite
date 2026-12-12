@@ -9,20 +9,25 @@ use SqlSemantics\Clause\InsertSourceKind;
 use SqlSemantics\Span;
 use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnsupportedSqlException;
-use ZtdQuery\Platform\CastRenderer;
 use ZtdQuery\Platform\Sqlite\Rewrite\Shadow\ShadowRelations;
 use ZtdQuery\Platform\Sqlite\Sql\Analysis\SourceText;
 use ZtdQuery\Platform\Sqlite\Sql\SqliteIdentifierQuoter;
 use ZtdQuery\Rewrite\InsertRowProjectionPlanner;
 use ZtdQuery\Rewrite\InsertSelectProjectionPlanner;
 use ZtdQuery\Rewrite\ShadowIdentityAllocator;
+use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
 
 /**
  * The SELECT an INSERT or REPLACE is simulated by: every row it would insert, in the table's column order.
  *
  * A listed column takes the value written for it, an unlisted one its default or the next generated identity.
  * Values are read from the statement by position in the column list, not by where they stand in the text, so a
- * reordered column list keeps each value, and each parameter, with its column.
+ * reordered column list keeps each value, and each parameter, with its column. Each value then becomes what its
+ * column stores ({@see StoredRow}).
+ *
+ * A NULL written to the INTEGER PRIMARY KEY of a rowid table asks for a new rowid, as leaving the column out does
+ * (https://www.sqlite.org/lang_createtable.html#rowid). Whether the value is NULL is only known as the row is
+ * computed, so the rows carry their position and the rowid is chosen over them ({@see RowidSequence}).
  *
  * @visibility ZtdQuery\Platform\Sqlite
  */
@@ -33,12 +38,11 @@ final class InsertProjection
     private SqliteIdentifierQuoter $quoter;
 
     /**
-     * Binds the shadowed relations, the identity allocator and the cast renderer.
+     * Binds the shadowed relations and the identity allocator.
      */
     public function __construct(
         private ShadowRelations $relations,
         private ShadowIdentityAllocator $identities,
-        private CastRenderer $castRenderer,
     ) {
         $this->quoter = new SqliteIdentifierQuoter();
     }
@@ -59,15 +63,20 @@ final class InsertProjection
         }
         $sourceColumns = $listed !== [] ? $listed : $tableColumns;
 
-        return match ($insert->sourceKind) {
+        $last = $insert->sourceKind === InsertSourceKind::DefaultValues ? [] : $this->lastRowids($table, $sourceColumns);
+        $position = $last === [] ? '' : ', %d AS ' . $this->quoter->quote(RowidSequence::POSITION);
+        $select = match ($insert->sourceKind) {
             InsertSourceKind::Query => $this->fromQuery($insert, $source, $table, $tableColumns, $sourceColumns, $sql),
             InsertSourceKind::DefaultValues => new WriteSelect($this->row([], $table, $tableColumns, [])),
             InsertSourceKind::Values => new WriteSelect(implode(' UNION ALL ', array_map(
-                fn ($row): string => $this->row($this->provided($row->valueSpans, $sourceColumns, $source, $table, $sql), $table, $tableColumns, $sourceColumns),
-                $insert->valueRows,
+                fn (int $index): string => $this->row($this->provided($insert->valueRows[$index]->valueSpans, $sourceColumns, $source, $table, $sql), $table, $tableColumns, $sourceColumns) . sprintf($position, $index),
+                array_keys($insert->valueRows),
             ))),
             InsertSourceKind::Assignments => throw new UnsupportedSqlException($sql, 'Insert statement has no values to project'),
         };
+        $select = (new RowidSequence())->of($select, $tableColumns, $last);
+
+        return (new StoredRow($this->relations))->of($select, $table, $tableColumns, array_combine($tableColumns, $tableColumns));
     }
 
     /**
@@ -106,22 +115,38 @@ final class InsertProjection
     public function row(array $provided, string $table, array $tableColumns, array $sourceColumns): string
     {
         $relation = $this->relations->get($table);
-        $types = $relation === null || isset($relation['viewSql']) ? [] : $relation['columnTypes'];
         $defaults = $relation === null || isset($relation['viewSql']) ? [] : ($relation['columnDefaults'] ?? []);
         $strategies = $relation === null || isset($relation['viewSql']) ? [] : ($relation['identityStrategies'] ?? []);
         $existing = $relation === null || isset($relation['viewSql']) ? [] : $relation['rows'];
         $generated = $this->identities->allocateMissing($table, $strategies, array_keys($provided), $existing);
         $selects = [];
         foreach ((new InsertRowProjectionPlanner())->plan($tableColumns, $provided, $defaults, $generated) as $projection) {
-            $column = $projection->targetColumn();
             $expression = $projection->providedExpression()
                 ?? $projection->defaultExpressionValue()
                 ?? ($projection->generatedIdentityValue() !== null ? (string) $projection->generatedIdentityValue() : 'NULL');
-            $type = $types[$column] ?? null;
-            $selects[] = ($type === null ? $expression : $this->castRenderer->renderCast($expression, $type)) . ' AS ' . $this->quoter->quote($column);
+            $selects[] = $expression . ' AS ' . $this->quoter->quote($projection->targetColumn());
         }
 
         return 'SELECT ' . implode(', ', $selects);
+    }
+
+    /**
+     * Returns, for each listed INTEGER PRIMARY KEY of a rowid table, the largest rowid the table holds.
+     *
+     * @param list<string> $listed
+     * @return array<string, int>
+     */
+    public function lastRowids(string $table, array $listed): array
+    {
+        $relation = $this->relations->get($table);
+        $strategies = $relation === null || isset($relation['viewSql']) ? [] : ($relation['identityStrategies'] ?? []);
+        $existing = $relation === null || isset($relation['viewSql']) ? [] : $relation['rows'];
+        $last = [];
+        foreach ($this->rowids($strategies, $listed) as $column => $strategy) {
+            $last[$column] = $this->identities->nextValue($table, $column, $strategy, $existing) - 1;
+        }
+
+        return $last;
     }
 
     /**
@@ -154,11 +179,30 @@ final class InsertProjection
             };
             $selects[] = $expression . ' AS ' . $this->quoter->quote($projection->targetColumn());
         }
+        if ($this->rowids($strategies, $sourceColumns) !== []) {
+            $selects[] = 'ROW_NUMBER() OVER () AS ' . $this->quoter->quote(RowidSequence::POSITION);
+        }
         $aliases = array_map(fn (int $index): string => $this->quoter->quote('__ztd_insert_' . $index), array_keys($sourceColumns));
 
         return new WriteSelect(
             'SELECT ' . implode(', ', $selects) . ' FROM ' . $sourceName,
             [$sourceName . ' (' . implode(', ', $aliases) . ') AS (' . $source->slice($insert->querySpan) . ')'],
+        );
+    }
+
+    /**
+     * Returns the listed columns that are the INTEGER PRIMARY KEY of a rowid table, with their identity strategy.
+     *
+     * @param array<string, IdentityGenerationStrategy> $strategies
+     * @param list<string> $listed
+     * @return array<string, IdentityGenerationStrategy>
+     */
+    public function rowids(array $strategies, array $listed): array
+    {
+        return array_filter(
+            $strategies,
+            static fn (IdentityGenerationStrategy $strategy, string $column): bool => $strategy === IdentityGenerationStrategy::MaxValue && in_array($column, $listed, true),
+            ARRAY_FILTER_USE_BOTH,
         );
     }
 

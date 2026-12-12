@@ -18,6 +18,7 @@ use ZtdQuery\Shadow\ShadowStore;
 use ZtdQuery\Shadow\ShadowTableState;
 
 #[CoversClass(RowMutationResolver::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Resolution\RowKey::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Resolution\MutationTableLookup::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\SqliteStatementAnalyzer::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementText::class)]
@@ -309,5 +310,31 @@ final class RowMutationResolverTest extends TestCase
         $this->expectException(UnknownSchemaException::class);
 
         (new RowMutationResolver(new TableDefinitionRegistry(), new ShadowStore()))->target(AnalyzedSql::target('DELETE FROM users'), 'DELETE FROM users');
+    }
+
+    public function testResolveUpdateFindsRowsWhoseKeyMayBeNullByAllTheirColumns(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('notes', new TableDefinition(['k', 'v'], ['k' => 'TEXT'], ['k'], [], []));
+        $store = new ShadowStore();
+        $store->set('notes', [['k' => null, 'v' => 'a'], ['k' => null, 'v' => 'b']]);
+        $mutation = AnalyzedSql::resolveUpdate(new RowMutationResolver($registry, $store), "UPDATE notes SET v = 'z' WHERE v = 'b'");
+
+        $mutation->apply($store, [['v' => 'z', 'k' => null, '__ztd_original_k' => null, '__ztd_original_v' => 'b']]);
+
+        self::assertSame([['k' => null, 'v' => 'a'], ['v' => 'z', 'k' => null]], $store->get('notes'));
+    }
+
+    public function testResolveDeleteFindsRowsWhoseKeyMayBeNullByAllTheirColumns(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('notes', new TableDefinition(['k', 'v'], ['k' => 'TEXT'], ['k'], [], []));
+        $store = new ShadowStore();
+        $store->set('notes', [['k' => null, 'v' => 'a'], ['k' => null, 'v' => 'b']]);
+        $mutation = AnalyzedSql::resolveDelete(new RowMutationResolver($registry, $store), "DELETE FROM notes WHERE v = 'a'");
+
+        $mutation->apply($store, [['k' => null, 'v' => 'a']]);
+
+        self::assertSame([['k' => null, 'v' => 'b']], $store->get('notes'));
     }
 }

@@ -11,6 +11,7 @@ use SqlSemantics\Schema\ReferentialAction as DeclaredAction;
 use SqlSemantics\Schema\TableDeclaration;
 use ZtdQuery\Platform\Sqlite\Schema\SqliteColumnTypeMapper;
 use ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementTokens;
+use ZtdQuery\Schema\ColumnDeclaration;
 use ZtdQuery\Schema\Key\ForeignKeyDefinition;
 use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
 use ZtdQuery\Schema\Key\ReferentialAction;
@@ -26,7 +27,8 @@ final class DeclaredTable
     /**
      * Converts the table declaration of a CREATE TABLE statement, or returns null for one without columns.
      *
-     * Defaults and generated expressions keep the text the statement wrote, parentheses included.
+     * Defaults and generated expressions keep the text the statement wrote, parentheses included. The columns of a
+     * STRICT table are declared strict.
      */
     public function definition(TableDeclaration $declaration, Statement $statement): ?TableDefinition
     {
@@ -48,7 +50,8 @@ final class DeclaredTable
             $declared = $column->type->declaredType;
             if ($declared !== null && $declared !== '') {
                 $types[$column->name] = $declared;
-                $typed[$column->name] = (new SqliteColumnTypeMapper())->map($declared);
+                $mapped = (new SqliteColumnTypeMapper())->map($declared);
+                $typed[$column->name] = $strict ? new ColumnDeclaration($mapped->family, $mapped->nativeType, true) : $mapped;
             }
             if ($column->nullability === Nullability::NonNull || $this->primaryKeyRejectsNull($declaration, $column->name, $declared, $strict)) {
                 $notNull[] = $column->name;

@@ -13,6 +13,9 @@ use ZtdQuery\Schema\ColumnTypeFamily;
 
 #[CoversClass(SqliteCastRenderer::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\CastTypeMapper::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\Affinity::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\ColumnStorage::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Projection\StoredRow::class)]
 final class SqliteCastRendererTest extends \PHPUnit\Framework\TestCase
 {
     #[DataProvider('providerColumnTypes')]
@@ -188,7 +191,7 @@ final class SqliteCastRendererTest extends \PHPUnit\Framework\TestCase
         $renderer = new SqliteCastRenderer();
         $type = new ColumnDeclaration(ColumnTypeFamily::BOOLEAN, 'BOOLEAN');
         $result = $renderer->renderCast('1', $type);
-        self::assertSame('CAST(1 AS INTEGER)', $result);
+        self::assertSame('CAST(1 AS NUMERIC)', $result);
     }
 
     public function testRenderCastBinary(): void
@@ -204,7 +207,7 @@ final class SqliteCastRendererTest extends \PHPUnit\Framework\TestCase
         $renderer = new SqliteCastRenderer();
         $type = new ColumnDeclaration(ColumnTypeFamily::DATE, 'DATE');
         $result = $renderer->renderCast("'2024-01-01'", $type);
-        self::assertSame("CAST('2024-01-01' AS TEXT)", $result);
+        self::assertSame("CAST('2024-01-01' AS NUMERIC)", $result);
     }
 
     public function testRenderCastDatetime(): void
@@ -212,7 +215,7 @@ final class SqliteCastRendererTest extends \PHPUnit\Framework\TestCase
         $renderer = new SqliteCastRenderer();
         $type = new ColumnDeclaration(ColumnTypeFamily::DATETIME, 'DATETIME');
         $result = $renderer->renderCast("'2024-01-01 12:00:00'", $type);
-        self::assertSame("CAST('2024-01-01 12:00:00' AS TEXT)", $result);
+        self::assertSame("CAST('2024-01-01 12:00:00' AS NUMERIC)", $result);
     }
 
     public function testRenderCastTimestamp(): void
@@ -220,7 +223,7 @@ final class SqliteCastRendererTest extends \PHPUnit\Framework\TestCase
         $renderer = new SqliteCastRenderer();
         $type = new ColumnDeclaration(ColumnTypeFamily::TIMESTAMP, 'TIMESTAMP');
         $result = $renderer->renderCast("'2024-01-01 12:00:00'", $type);
-        self::assertSame("CAST('2024-01-01 12:00:00' AS TEXT)", $result);
+        self::assertSame("CAST('2024-01-01 12:00:00' AS NUMERIC)", $result);
     }
 
     public function testRenderCastTime(): void
@@ -228,7 +231,7 @@ final class SqliteCastRendererTest extends \PHPUnit\Framework\TestCase
         $renderer = new SqliteCastRenderer();
         $type = new ColumnDeclaration(ColumnTypeFamily::TIME, 'TIME');
         $result = $renderer->renderCast("'12:00:00'", $type);
-        self::assertSame("CAST('12:00:00' AS TEXT)", $result);
+        self::assertSame("CAST('12:00:00' AS NUMERIC)", $result);
     }
 
     public function testRenderCastJson(): void
@@ -236,7 +239,7 @@ final class SqliteCastRendererTest extends \PHPUnit\Framework\TestCase
         $renderer = new SqliteCastRenderer();
         $type = new ColumnDeclaration(ColumnTypeFamily::JSON, 'JSON');
         $result = $renderer->renderCast("'{}'", $type);
-        self::assertSame("CAST('{}' AS TEXT)", $result);
+        self::assertSame("CAST('{}' AS NUMERIC)", $result);
     }
 
     public function testRenderNullCastInteger(): void
@@ -260,7 +263,7 @@ final class SqliteCastRendererTest extends \PHPUnit\Framework\TestCase
         $renderer = new SqliteCastRenderer();
         $type = new ColumnDeclaration(ColumnTypeFamily::BOOLEAN, 'BOOLEAN');
         $result = $renderer->renderNullCast($type);
-        self::assertSame('CAST(NULL AS INTEGER)', $result);
+        self::assertSame('CAST(NULL AS NUMERIC)', $result);
     }
 
     public function testRenderCastUnknownFamilyWithNativeType(): void
@@ -284,7 +287,7 @@ final class SqliteCastRendererTest extends \PHPUnit\Framework\TestCase
         $renderer = new SqliteCastRenderer();
         $type = new ColumnDeclaration(ColumnTypeFamily::UNKNOWN, 'CUSTOM_TYPE');
         $result = $renderer->renderNullCast($type);
-        self::assertSame('CAST(NULL AS TEXT)', $result);
+        self::assertSame('CAST(NULL AS NUMERIC)', $result);
     }
 
     public function testRenderCastUnknownFamilyWithIntType(): void
@@ -326,14 +329,14 @@ final class SqliteCastRendererTest extends \PHPUnit\Framework\TestCase
     {
         $renderer = new SqliteCastRenderer();
         $result = $renderer->renderCast('1', new ColumnDeclaration(ColumnTypeFamily::UNKNOWN, 'BOOLEAN'));
-        self::assertSame('CAST(1 AS INTEGER)', $result);
+        self::assertSame('CAST(1 AS NUMERIC)', $result);
     }
 
     public function testRenderCastUnknownFamilyWithBoolType(): void
     {
         $renderer = new SqliteCastRenderer();
         $result = $renderer->renderCast('1', new ColumnDeclaration(ColumnTypeFamily::UNKNOWN, 'BOOL'));
-        self::assertSame('CAST(1 AS INTEGER)', $result);
+        self::assertSame('CAST(1 AS NUMERIC)', $result);
     }
 
     public function testRenderCastUnknownFamilyWithRealType(): void

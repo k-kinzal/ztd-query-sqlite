@@ -68,6 +68,16 @@ INSERT INTO users (id, name) VALUES (1, 'Alice')
 SELECT 1 AS "id", 'Alice' AS "name"
 ```
 
+When a column converts the values written to it (see [Column Affinity](#column-affinity)), this SELECT becomes a
+subquery, and each such column is read from it through the conversion, so that each written expression is evaluated
+once:
+
+```sql
+-- Schema: users (id INTEGER, name TEXT)
+SELECT <id converted to integer> AS "id", <name converted to text> AS "name"
+FROM (SELECT 1 AS "id", 'Alice' AS "name") AS "__ztd_stored"
+```
+
 **Supported Syntax:**
 - `INSERT INTO ... VALUES (...)` - Single row insert
 - `INSERT INTO ... VALUES (...), (...)` - Multi-row insert
@@ -464,28 +474,98 @@ The parser also recognizes backtick-quoted (`` `identifier` ``) and bracket-quot
 
 ## Type Mapping
 
-### ColumnTypeFamily to SQLite CAST Types
+### Column Affinity
 
-SQLite has a simplified type affinity system with five storage classes: NULL, INTEGER, REAL, TEXT, BLOB.
+SQLite does not give a column a type. It gives the column an affinity, read from the declared type by the
+[rules of SQLite](https://www.sqlite.org/datatype3.html#determination_of_column_affinity), and the affinity decides
+how a value is converted when it is stored. ZTD reads the affinity from the declared type in the same way, and does
+not use the portable `ColumnTypeFamily` for it:
 
-| ColumnTypeFamily | SQLite CAST Type |
-|------------------|-----------------|
-| `INTEGER` | `INTEGER` |
-| `FLOAT` | `REAL` |
-| `DOUBLE` | `REAL` |
-| `DECIMAL` | `NUMERIC` |
-| `STRING` | `TEXT` |
-| `TEXT` | `TEXT` |
-| `BOOLEAN` | `INTEGER` |
-| `DATE` | `TEXT` |
-| `TIME` | `TEXT` |
-| `DATETIME` | `TEXT` |
-| `TIMESTAMP` | `TEXT` |
-| `BINARY` | `BLOB` |
-| `JSON` | `TEXT` |
-| `UNKNOWN` | Mapped from native type or `TEXT` fallback |
+| Declared type | Affinity | Rule |
+|---------------|----------|------|
+| contains `INT` | `INTEGER` | 1 |
+| contains `CHAR`, `CLOB` or `TEXT` | `TEXT` | 2 |
+| contains `BLOB`, or no type | `BLOB` (none) | 3 |
+| contains `REAL`, `FLOA` or `DOUB` | `REAL` | 4 |
+| anything else (`NUMERIC`, `DECIMAL`, `BOOLEAN`, `DATE`, `DATETIME`, `JSON`, `STRING`, ...) | `NUMERIC` | 5 |
 
-**Design Decision:** SQLite stores dates, times, booleans, and JSON as TEXT. ZTD's CAST expressions reflect this by casting to TEXT for temporal and JSON types, and INTEGER for booleans.
+A column of a `STRICT` table declared `ANY` converts nothing.
+
+**Writes.** Every value an INSERT, UPDATE or upsert writes is converted as the column converts it on storage:
+
+- `INTEGER` and `NUMERIC`: text that is a well-formed number becomes that number (`'42'` and `'42.0'` become the
+  integer 42, `'4.5'` the REAL 4.5; `' 42 '` too, but not `'0x10'` or `'abc'`), and a REAL that is a whole number
+  within the 64-bit range becomes an integer.
+- `REAL`: integers and text that is a well-formed number become REAL.
+- `TEXT`: integers and REALs become text.
+- `BLOB` (none): nothing is converted.
+- BLOBs and NULL are never converted.
+
+The conversion is evaluated by SQLite itself, around the written expression, so it holds for literals, bound
+parameters, expressions, values read from other columns and rows of `INSERT ... SELECT`. Generated columns are
+converted by the affinity of their own column. They are computed when an INSERT or UPDATE writes a row, over the
+values the row stores and over the generated columns they read, so `RETURNING` gives what SQLite stores; they are
+computed again when the row is read. `RETURNING` of an upsert whose `DO UPDATE` changes a row still gives the
+generated values the row had before the update; a later read gives the new ones.
+
+**Reads.** A shadowed row is written into the CTE as the value stored. A value of the column's own kind is wrapped in a
+`CAST` to the affinity, which changes nothing but gives the CTE column the affinity, so a comparison such as
+`WHERE id = '42'` converts `'42'` as it would against the table:
+
+```sql
+-- Schema: users (id INTEGER, name TEXT, active BOOLEAN, data BLOB)
+WITH "users" AS (
+  SELECT CAST(1 AS INTEGER) AS "id", CAST('Alice' AS TEXT) AS "name", CAST(1 AS NUMERIC) AS "active", X'00ff' AS "data"
+)
+```
+
+A value the column stores as another kind (text in an `INTEGER` column, for example) is written without a `CAST`.
+
+**Bytes.** PDO returns a BLOB and a TEXT value as the same PHP string. ZTD writes a string back as text when it is
+valid UTF-8 without control characters other than tab, line feed and carriage return, and as a BLOB otherwise. A BLOB
+whose bytes are such text (`x'3432'`, for example) is therefore read back as the text `'42'`, and converted as text.
+
+### STRICT Tables
+
+In a `STRICT` table, a value that is not of the declared type after conversion (`INT`, `INTEGER`, `REAL`, `TEXT`,
+`BLOB`) fails the statement with the message SQLite gives: `cannot store TEXT value in INTEGER column readings.value`.
+A column declared `ANY` keeps every value as it is given. The message is raised from the generated SELECT, so the
+exception is a `ZtdPdoException` whose message contains SQLite's (`bad JSON path: 'cannot store ...'`), not a
+`PDOException` with SQLSTATE `23000` and driver code 19.
+
+The generated columns of a `STRICT` table, `VIRTUAL` or `STORED`, are computed when a row is written, over the
+values the row stores, and refused in the same way when the column cannot store the value. This holds for the row an
+INSERT writes, the row an UPDATE leaves, and the row the `DO UPDATE` of an upsert leaves. A column added to a
+`STRICT` table with `ALTER TABLE ... ADD COLUMN` is strict too.
+
+SQLite releases differ here: SQLite 3.51.0 started to check generated columns this way ("Enforce STRICT typing on
+computed columns", https://sqlite.org/changes.html), and an earlier SQLite stores what the expression computes,
+converted by the column's affinity. The version a build reports does not settle it, so ZTD asks the SQLite linked
+into the process: once per process, it runs the statements on a private in-memory database (never on the connection
+it wraps) and writes the check only where they are refused. Without the PDO SQLite driver it assumes they are.
+
+When the table holds rows, a column added to a `STRICT` table is checked against each of them, as SQLite checks it.
+A default the column cannot store fails the statement with `type mismatch on DEFAULT`. A generated value it cannot
+store fails it with the message the linked SQLite gives, found in the same way: `constraint failed` on SQLite 3.54,
+`type mismatch on DEFAULT` on SQLite 3.46.
+
+### Primary Keys and NULL
+
+Following SQLite, a primary key column is `NOT NULL` only when it is declared so, or the table is `STRICT` or
+`WITHOUT ROWID`. Any other primary key may hold NULL, and several rows may hold it.
+
+The `INTEGER PRIMARY KEY` of a rowid table is the rowid. Given NULL, it takes the next rowid, as if it were not given:
+one more than the largest rowid the table holds when the row is inserted, counting the rows the same statement
+inserted before it. `INSERT INTO t (id) VALUES (NULL), (20), (NULL)` into a table whose largest rowid is 10 gives 11, 20
+and 21, in `VALUES` lists and in `INSERT ... SELECT` alike. Given text or a REAL that converts to an integer, it
+holds that integer; given anything else, or updated to NULL, the statement fails with `datatype mismatch`, raised in
+the same way as the STRICT errors.
+
+SQLite tells rows apart by their rowid, which the shadow does not hold. An UPDATE or DELETE finds the rows it changes
+by the primary key when no column of the key can be NULL, and otherwise, as for a table without a primary key, by all
+the columns that are not generated. Rows that share a NULL key are therefore changed one by one. Rows that agree on
+every such column cannot be told apart by a statement that does not read the rowid, so each is changed once, and
+which of them makes no difference.
 
 ### Native Type to ColumnTypeFamily Mapping
 
@@ -549,19 +629,16 @@ A table dropped or renamed in the session is gone for the session under its old 
 
 ### Data Type Errors
 
-ZTD applies CAST to all values using SQLite's type affinity system.
+ZTD converts written values by the column's affinity, and refuses the values SQLite refuses, as described in
+[Column Affinity](#column-affinity), [STRICT Tables](#strict-tables) and [Primary Keys and NULL](#primary-keys-and-null).
 
 **Example:**
 ```sql
 -- Schema: users (id INTEGER, name TEXT, active BOOLEAN)
 -- Original
-INSERT INTO users (id, name, active) VALUES ('123', 'Alice', 1)
+INSERT INTO users (id, name, active) VALUES ('123', 'Alice', '1')
 
--- Result Select (with CAST)
-SELECT
-  CAST('123' AS INTEGER) AS "id",
-  CAST('Alice' AS TEXT) AS "name",
-  CAST(1 AS INTEGER) AS "active"
+-- Stored: id = 123 (integer), name = 'Alice' (text), active = 1 (integer)
 ```
 
 ### Schema Reflection
@@ -632,7 +709,7 @@ When an unsupported SQL statement is executed, behavior depends on configuration
 10. **No stored procedures / functions** - SQLite has no server-side programming.
 11. **CHECK constraints** - Not evaluated by ZTD.
 12. **Triggers** - Not simulated.
-13. **Type affinity** - SQLite's flexible typing means CAST may behave differently than strict-typed databases.
+13. **Type affinity** - A BLOB whose bytes are valid text is read back as text, and errors from STRICT tables and the rowid carry SQLite's message but not its SQLSTATE and driver code (see [Column Affinity](#column-affinity)).
 14. **Virtual tables** - FTS, R-Tree, and other virtual table modules are unsupported.
 
 ---
@@ -644,5 +721,5 @@ When an unsupported SQL statement is executed, behavior depends on configuration
 3. **Real Database Engine** - Uses actual SQLite database for SQL parsing, type inference, and query execution
 4. **CTE-Based Isolation** - Tables are shadowed with CTEs, not mocked
 5. **Simplicity** - Complex features (triggers, views, virtual tables) are out of scope
-6. **Type Conversion via CAST** - Schema metadata used to apply appropriate type casts using SQLite's affinity system
+6. **Type Conversion by Affinity** - Written values are converted by the column affinity SQLite reads from the declared type
 7. **Result Select over RETURNING** - Consistent cross-platform approach; does not rely on SQLite 3.35+ `RETURNING`

@@ -26,12 +26,14 @@ use ZtdQuery\Platform\Sqlite\Shadow\Resolution\ConflictTargetKeys;
 use ZtdQuery\Platform\Sqlite\Shadow\SqliteMutationResolver;
 use ZtdQuery\Platform\Sqlite\Sql\Analysis\SourceText;
 use ZtdQuery\Platform\Sqlite\Sql\Analysis\SqliteStatementAnalyzer;
+use ZtdQuery\Platform\Sqlite\Sql\SqliteIdentifierQuoter;
 use ZtdQuery\Rewrite\AffectedRowsMode;
 use ZtdQuery\Rewrite\QueryKind;
 use ZtdQuery\Rewrite\RewritePlan;
 use ZtdQuery\Rewrite\ShadowIdentityAllocator;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Schema\ViewDefinitionSet;
+use ZtdQuery\Shadow\Mutation\UpsertMutationRow;
 use ZtdQuery\Shadow\ShadowStore;
 
 /**
@@ -156,7 +158,7 @@ final class StatementRewriter
     public function insert(Statement $statement, InsertClause $insert, ShadowRelations $relations, SourceText $source, string $sql): WriteSelect
     {
         $this->identities->beginProjection();
-        $select = (new Projection\InsertProjection($relations, $this->identities, $this->castRenderer))->of($insert, $source, $sql);
+        $select = (new Projection\InsertProjection($relations, $this->identities))->of($insert, $source, $sql);
         if ($insert->upsert === null) {
             return $select;
         }
@@ -165,15 +167,40 @@ final class StatementRewriter
         $declared = $relation === null || isset($relation['viewSql']) ? [] : ($relation['candidateKeys'] ?? []);
         $keys = array_values((new ConflictTargetKeys())->of($declared, $insert->upsert->conflictColumns));
 
-        return (new Projection\UpsertProjection($statement, $source))->of(
+        $columns = $relations->columns($table) ?? [];
+        $upsertProjection = new Projection\UpsertProjection($statement, $source);
+        $upsert = $upsertProjection->of(
             $select,
             $insert->upsert,
             $table,
             $insert->target->alias,
-            $relations->columns($table) ?? [],
+            $columns,
             array_map('array_values', $keys),
             $insert->scopeId(),
         );
+        if ($upsert === $select) {
+            return $select;
+        }
+        $codec = new UpsertMutationRow();
+        $written = [];
+        foreach ($insert->upsert->assignments as $index => $assignment) {
+            $written[$codec->valueColumn($index)] = (new Projection\InsertProjection($relations, $this->identities))->declaredNames([$assignment->column], $columns)[0];
+        }
+        $results = [...$columns, ...array_keys($written)];
+        if ($insert->upsert->whereSpan !== null) {
+            $results[] = $codec->predicateColumn();
+        }
+        $quoter = new SqliteIdentifierQuoter();
+        $upsert = (new Projection\UpsertGeneratedCheck($relations))->of(
+            $upsert,
+            $table,
+            $results,
+            $written,
+            $upsertProjection->conflict(array_map('array_values', $keys), $quoter->quote(Projection\UpsertGeneratedCheck::EXISTING), $quoter->quote(Projection\UpsertGeneratedCheck::UPSERT)),
+            $insert->upsert->whereSpan === null ? null : $codec->predicateColumn(),
+        );
+
+        return (new Projection\StoredRow($relations))->of($upsert, $table, $results, $written);
     }
 
     /**

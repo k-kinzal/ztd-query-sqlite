@@ -18,6 +18,8 @@ use ZtdQuery\Shadow\ShadowTableState;
 /**
  * Resolves the shadow mutation of an UPDATE or DELETE.
  *
+ * Rows are found again by their row key ({@see RowKey}).
+ *
  * @visibility ZtdQuery\Platform\Sqlite
  */
 final class RowMutationResolver
@@ -45,7 +47,7 @@ final class RowMutationResolver
         $tableName = $this->target($target, $sql);
         $definition = $this->registry->get($tableName);
 
-        return new UpdateMutation($tableName, $definition->primaryKeys ?? [], $definition, $sql, true, $onConflict);
+        return new UpdateMutation($tableName, $definition === null ? [] : (new RowKey())->of($definition), $definition, $sql, true, $onConflict);
     }
 
     /**
@@ -58,7 +60,9 @@ final class RowMutationResolver
     {
         $tableName = $this->target($target, $sql);
 
-        return new DeleteMutation($tableName, $this->registry->get($tableName)->primaryKeys ?? []);
+        $definition = $this->registry->get($tableName);
+
+        return new DeleteMutation($tableName, $definition === null ? [] : (new RowKey())->of($definition));
     }
 
     /**

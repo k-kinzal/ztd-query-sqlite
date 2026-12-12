@@ -13,6 +13,9 @@ use ZtdQuery\Platform\Sqlite\Sql\Value\SqliteCastRenderer;
 #[CoversClass(SqlitePdoParameterBindingCompiler::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Connection\Parameter\ParameterReplacements::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\CastTypeMapper::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\Affinity::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\ColumnStorage::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Projection\StoredRow::class)]
 #[UsesClass(SqliteCastRenderer::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Connection\Parameter\ParameterNumbering::class)]
 final class SqlitePdoParameterBindingCompilerTest extends TestCase

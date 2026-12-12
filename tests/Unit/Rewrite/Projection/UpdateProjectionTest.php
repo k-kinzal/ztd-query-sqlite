@@ -63,15 +63,30 @@ final class UpdateProjectionTest extends TestCase
         (new UpdateProjection(new ShadowRelations([])))->assignments($update->assignments, ['id', 'name'], SourceText::of($statement), $sql);
     }
 
-    public function testPrimaryKeysReturnsTheKeysOfAShadowedTable(): void
+    public function testRowKeyReturnsTheRowKeyOrElseThePrimaryKeyOfAShadowedTable(): void
     {
         $relations = new ShadowRelations([
             'users' => ['rows' => [], 'columns' => ['id'], 'columnTypes' => [], 'primaryKeys' => ['id']],
+            'notes' => ['rows' => [], 'columns' => ['k', 'v'], 'columnTypes' => [], 'primaryKeys' => ['k'], 'rowKey' => ['k', 'v']],
             'active' => ['viewSql' => 'SELECT * FROM users'],
         ]);
 
-        self::assertSame(['id'], (new UpdateProjection($relations))->primaryKeys('USERS'));
-        self::assertSame([], (new UpdateProjection($relations))->primaryKeys('active'));
-        self::assertSame([], (new UpdateProjection($relations))->primaryKeys('missing'));
+        self::assertSame(['id'], (new UpdateProjection($relations))->rowKey('USERS'));
+        self::assertSame(['k', 'v'], (new UpdateProjection($relations))->rowKey('notes'));
+        self::assertSame([], (new UpdateProjection($relations))->rowKey('active'));
+        self::assertSame([], (new UpdateProjection($relations))->rowKey('missing'));
+    }
+
+    public function testOfCarriesEveryColumnOfARowKeyAsItWas(): void
+    {
+        $relations = new ShadowRelations(['notes' => ['rows' => [], 'columns' => ['k', 'v'], 'columnTypes' => [], 'primaryKeys' => ['k'], 'rowKey' => ['k', 'v']]]);
+        $sql = "UPDATE notes SET v = 'x'";
+        $statement = AnalyzedSql::statement($sql);
+        $update = $statement->writeClauses()[0];
+        self::assertInstanceOf(UpdateClause::class, $update);
+
+        $select = (new UpdateProjection($relations))->of($update, SourceText::of($statement), $sql);
+
+        self::assertSame('SELECT \'x\' AS "v", "notes"."k", "notes"."k" AS "__ztd_original_k", "notes"."v" AS "__ztd_original_v" FROM "notes"', $select->select);
     }
 }

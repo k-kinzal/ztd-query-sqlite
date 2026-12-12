@@ -20,7 +20,9 @@ use ZtdQuery\Schema\ColumnTypeFamily;
 
 #[CoversClass(SelectTransformer::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\CastTypeMapper::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\ValueExpressionRenderer::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\Affinity::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\ColumnStorage::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Projection\StoredRow::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\ValueLiteralRenderer::class)]
 #[UsesClass(SqliteCastRenderer::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\GeneratedColumn\SqliteGeneratedColumnProjector::class)]
@@ -126,7 +128,7 @@ final class SelectTransformerTest extends \PHPUnit\Framework\TestCase
     public function testTransformMaterializesViewAfterItsShadowTable(): void
     {
         $tables = ['users' => ['rows' => [['id' => 1]], 'columns' => ['id'], 'columnTypes' => []], 'active_users' => ['viewSql' => 'SELECT * FROM users WHERE id > 0'], 'active_user_count' => ['viewSql' => 'SELECT count(*) AS total FROM active_users']];
-        self::assertSame("WITH \"users\" AS (SELECT CAST(1 AS INTEGER) AS \"id\"),\n\"active_users\" AS (SELECT * FROM users WHERE id > 0),\n\"active_user_count\" AS (SELECT count(*) AS total FROM active_users)\nSELECT * FROM active_user_count", (new SelectTransformer())->transform('SELECT * FROM active_user_count', $tables));
+        self::assertSame("WITH \"users\" AS (SELECT 1 AS \"id\"),\n\"active_users\" AS (SELECT * FROM users WHERE id > 0),\n\"active_user_count\" AS (SELECT count(*) AS total FROM active_users)\nSELECT * FROM active_user_count", (new SelectTransformer())->transform('SELECT * FROM active_user_count', $tables));
     }
 
     public function testUsesInjectedValueRenderer(): void
@@ -175,7 +177,7 @@ final class SelectTransformerTest extends \PHPUnit\Framework\TestCase
         self::assertStringContainsString('WITH', $result);
         self::assertStringContainsString('"users"', $result);
         self::assertStringContainsString('UNION ALL', $result);
-        self::assertStringContainsString("CAST('1' AS INTEGER)", $result);
+        self::assertStringContainsString('CAST(1 AS INTEGER)', $result);
         self::assertStringContainsString("CAST('Alice' AS TEXT)", $result);
     }
 
@@ -213,7 +215,7 @@ final class SelectTransformerTest extends \PHPUnit\Framework\TestCase
         $transformer = new SelectTransformer();
         $tables = ['users' => ['rows' => [['id' => 1, 'name' => null]], 'columns' => ['id', 'name'], 'columnTypes' => ['id' => new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'INTEGER'), 'name' => new ColumnDeclaration(ColumnTypeFamily::TEXT, 'TEXT')]]];
         $result = $transformer->transform('SELECT * FROM users', $tables);
-        self::assertStringContainsString('NULL AS "name"', $result);
+        self::assertStringContainsString('CAST(NULL AS TEXT) AS "name"', $result);
     }
 
     public function testTransformUsesDoubleQuotesForIdentifiers(): void
@@ -239,7 +241,7 @@ final class SelectTransformerTest extends \PHPUnit\Framework\TestCase
         $transformer = new SelectTransformer();
         $tables = ['users' => ['rows' => [['id' => 1, 'name' => 'Alice']], 'columns' => ['id', 'name'], 'columnTypes' => ['id' => new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'INTEGER'), 'name' => new ColumnDeclaration(ColumnTypeFamily::TEXT, 'TEXT')]]];
         $result = $transformer->transform('SELECT * FROM users', $tables);
-        self::assertStringContainsString("CAST('1' AS INTEGER) AS \"id\"", $result);
+        self::assertStringContainsString('CAST(1 AS INTEGER) AS "id"', $result);
         self::assertStringContainsString("CAST('Alice' AS TEXT) AS \"name\"", $result);
         self::assertStringNotContainsString('UNION ALL', $result);
     }
@@ -249,7 +251,8 @@ final class SelectTransformerTest extends \PHPUnit\Framework\TestCase
         $transformer = new SelectTransformer();
         $tables = ['users' => ['rows' => [['id' => 42]], 'columns' => ['id'], 'columnTypes' => []]];
         $result = $transformer->transform('SELECT * FROM users', $tables);
-        self::assertStringContainsString('CAST(42 AS INTEGER) AS "id"', $result);
+        self::assertStringContainsString('42 AS "id"', $result);
+        self::assertStringNotContainsString('CAST(', $result);
     }
 
     public function testStringValueWithoutType(): void
@@ -257,7 +260,8 @@ final class SelectTransformerTest extends \PHPUnit\Framework\TestCase
         $transformer = new SelectTransformer();
         $tables = ['users' => ['rows' => [['name' => 'hello']], 'columns' => ['name'], 'columnTypes' => []]];
         $result = $transformer->transform('SELECT * FROM users', $tables);
-        self::assertStringContainsString("CAST('hello' AS TEXT) AS \"name\"", $result);
+        self::assertStringContainsString("'hello' AS \"name\"", $result);
+        self::assertStringNotContainsString('CAST(', $result);
     }
 
     public function testBoolValueWithoutType(): void
@@ -297,7 +301,7 @@ final class SelectTransformerTest extends \PHPUnit\Framework\TestCase
         $transformer = new SelectTransformer();
         $tables = ['users' => ['rows' => [['id' => 42]], 'columns' => ['id'], 'columnTypes' => ['id' => new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'INTEGER')]]];
         $result = $transformer->transform('SELECT * FROM users', $tables);
-        self::assertStringContainsString("CAST('42' AS INTEGER) AS \"id\"", $result);
+        self::assertStringContainsString('CAST(42 AS INTEGER) AS "id"', $result);
     }
 
     public function testBoolValueWithType(): void
@@ -305,7 +309,7 @@ final class SelectTransformerTest extends \PHPUnit\Framework\TestCase
         $transformer = new SelectTransformer();
         $tables = ['users' => ['rows' => [['active' => true]], 'columns' => ['active'], 'columnTypes' => ['active' => new ColumnDeclaration(ColumnTypeFamily::BOOLEAN, 'BOOLEAN')]]];
         $result = $transformer->transform('SELECT * FROM users', $tables);
-        self::assertStringContainsString("CAST('1' AS INTEGER) AS \"active\"", $result);
+        self::assertStringContainsString('CAST(1 AS NUMERIC) AS "active"', $result);
     }
 
     public function testFloatValueWithType(): void
@@ -313,7 +317,7 @@ final class SelectTransformerTest extends \PHPUnit\Framework\TestCase
         $transformer = new SelectTransformer();
         $tables = ['users' => ['rows' => [['score' => 3.14]], 'columns' => ['score'], 'columnTypes' => ['score' => new ColumnDeclaration(ColumnTypeFamily::FLOAT, 'REAL')]]];
         $result = $transformer->transform('SELECT * FROM users', $tables);
-        self::assertStringContainsString("CAST('3.14' AS REAL) AS \"score\"", $result);
+        self::assertStringContainsString('CAST(3.14 AS REAL) AS "score"', $result);
     }
 
     public function testColumnsInferredFromRows(): void
@@ -411,7 +415,7 @@ final class SelectTransformerTest extends \PHPUnit\Framework\TestCase
         $transformer = new SelectTransformer();
         $tables = ['users' => ['rows' => [['id' => null]], 'columns' => ['id'], 'columnTypes' => ['id' => new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'INTEGER')]]];
         $result = $transformer->transform('SELECT * FROM users', $tables);
-        self::assertStringContainsString('NULL AS "id"', $result);
+        self::assertStringContainsString('CAST(NULL AS INTEGER) AS "id"', $result);
     }
 
     public function testSerializableObjectWithType(): void
@@ -754,7 +758,7 @@ final class SelectTransformerTest extends \PHPUnit\Framework\TestCase
         $tables = ['users' => ['rows' => [['id' => 1, 'name' => 'Alice']], 'columns' => ['id', 'name'], 'columnTypes' => ['id' => new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'INTEGER'), 'name' => new ColumnDeclaration(ColumnTypeFamily::TEXT, 'TEXT')]]];
         $result = $transformer->transform('SELECT * FROM users', $tables);
         self::assertStringStartsWith('WITH "users" AS (SELECT ', $result);
-        self::assertStringContainsString("CAST('1' AS INTEGER) AS \"id\"", $result);
+        self::assertStringContainsString('CAST(1 AS INTEGER) AS "id"', $result);
         self::assertStringContainsString("CAST('Alice' AS TEXT) AS \"name\"", $result);
         self::assertStringContainsString(")\nSELECT * FROM users", $result);
     }
@@ -829,6 +833,6 @@ final class SelectTransformerTest extends \PHPUnit\Framework\TestCase
         self::assertNotNull($statement);
         $tables = ['users' => ['rows' => [['id' => 1]], 'columns' => ['id'], 'columnTypes' => []]];
 
-        self::assertSame("WITH \"users\" AS (SELECT CAST(1 AS INTEGER) AS \"id\")\nSELECT id FROM users", (new SelectTransformer())->transformStatement($statement, $tables));
+        self::assertSame("WITH \"users\" AS (SELECT 1 AS \"id\")\nSELECT id FROM users", (new SelectTransformer())->transformStatement($statement, $tables));
     }
 }

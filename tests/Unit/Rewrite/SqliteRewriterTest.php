@@ -47,7 +47,9 @@ use ZtdQuery\Shadow\ShadowTableState;
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Resolution\TableMutationResolver::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Context\TableContextBuilder::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\CastTypeMapper::class)]
-#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\ValueExpressionRenderer::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\Affinity::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\ColumnStorage::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Projection\StoredRow::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Value\ValueLiteralRenderer::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\StatementRewriter::class)]
 #[UsesClass(SqliteCastRenderer::class)]
@@ -267,7 +269,7 @@ final class SqliteRewriterTest extends \PHPUnit\Framework\TestCase
         $rewriterStore = $store;
         $rewriterRegistry = $registry;
         $sql = (new SqliteRewriter($rewriterStore, $rewriterRegistry, new SqliteSchemaParser()))->rewrite('SELECT total FROM orders')->sql();
-        self::assertStringContainsString('(qty * 2) AS "total"', $sql);
+        self::assertStringContainsString('ELSE +(qty * 2) END AS "total"', $sql);
     }
 
     public function testRegisteredViewIsKnownAndMaterialized(): void
@@ -452,7 +454,7 @@ final class SqliteRewriterTest extends \PHPUnit\Framework\TestCase
         $rewriterRegistry = $registry;
         $rewriter = new SqliteRewriter($rewriterStore, $rewriterRegistry, new SqliteSchemaParser());
         $plan = $rewriter->rewrite("INSERT INTO users (name) VALUES ('Alice')");
-        self::assertStringContainsString('CAST(1 AS INTEGER) AS "id"', $plan->sql());
+        self::assertStringContainsString('SELECT 1 AS "id"', $plan->sql());
     }
 
     public function testRewriteMultiple(): void
@@ -1150,7 +1152,7 @@ final class SqliteRewriterTest extends \PHPUnit\Framework\TestCase
         $first = $rewriter->rewrite("INSERT INTO users(name) VALUES ('Alice')");
         $rewriter->commitRewriteState();
         $second = $rewriter->rewrite("INSERT INTO users(name) VALUES ('Bob')");
-        self::assertStringContainsString('CAST(1 AS INTEGER) AS "id"', $first->sql());
-        self::assertStringContainsString('CAST(2 AS INTEGER) AS "id"', $second->sql());
+        self::assertStringContainsString('SELECT 1 AS "id"', $first->sql());
+        self::assertStringContainsString('SELECT 2 AS "id"', $second->sql());
     }
 }

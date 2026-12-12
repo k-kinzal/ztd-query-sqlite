@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Schema\Create;
 
+use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -13,6 +14,8 @@ use Tests\Fake\AnalyzedSql;
 use ZtdQuery\Platform\Sqlite\Schema\Create\DeclaredTable;
 use ZtdQuery\Platform\Sqlite\Schema\SqliteColumnTypeMapper;
 use ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementTokens;
+use ZtdQuery\Schema\ColumnDeclaration;
+use ZtdQuery\Schema\ColumnTypeFamily;
 use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
 use ZtdQuery\Schema\Key\ReferentialAction;
 
@@ -36,6 +39,48 @@ final class DeclaredTableTest extends TestCase
         self::assertSame(['name' => "('x')", 'note' => '-1'], $definition->columnDefaults);
         self::assertSame(['total' => '(id * 2)'], $definition->generatedExpressions);
         self::assertSame(['id' => IdentityGenerationStrategy::MaxValue], $definition->identityStrategies);
+    }
+
+    /**
+     * @return iterable<string, array{string, bool}>
+     */
+    public static function providerPrimaryKeys(): iterable
+    {
+        yield 'text key of a rowid table' => ['CREATE TABLE t (k TEXT PRIMARY KEY, v)', false];
+        yield 'INT key of a rowid table' => ['CREATE TABLE t (k INT PRIMARY KEY, v)', false];
+        yield 'table key of a rowid table' => ['CREATE TABLE t (k TEXT, v, PRIMARY KEY (k, v))', false];
+        yield 'rowid alias' => ['CREATE TABLE t (k INTEGER PRIMARY KEY, v)', true];
+        yield 'key of a WITHOUT ROWID table' => ['CREATE TABLE t (k TEXT PRIMARY KEY, v) WITHOUT ROWID', true];
+        yield 'key of a STRICT table' => ['CREATE TABLE t (k TEXT PRIMARY KEY, v ANY) STRICT', true];
+        yield 'key of a STRICT, WITHOUT ROWID table' => ['CREATE TABLE t (k TEXT PRIMARY KEY, v ANY) STRICT, WITHOUT ROWID', true];
+        yield 'NOT NULL key' => ['CREATE TABLE t (k TEXT PRIMARY KEY NOT NULL, v)', true];
+    }
+
+    #[DataProvider('providerPrimaryKeys')]
+    public function testAPrimaryKeyHoldsNullOnlyWhereSqliteStoresNull(string $sql, bool $neverNull): void
+    {
+        $statement = AnalyzedSql::statement($sql);
+        $definition = (new DeclaredTable())->definition($statement->declarations()[0], $statement);
+        self::assertNotNull($definition);
+        $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $pdo->exec($sql);
+        $pdo->exec('INSERT OR IGNORE INTO t (k, v) VALUES (NULL, 1)');
+        $stored = $pdo->query('SELECT count(*) FROM t WHERE k IS NULL');
+        self::assertNotFalse($stored);
+
+        self::assertSame($neverNull, (int) $stored->fetchColumn() === 0);
+        self::assertSame($neverNull, in_array('k', $definition->notNullColumns, true));
+        self::assertNotContains('v', $definition->notNullColumns);
+    }
+
+    public function testAColumnOfAStrictTableIsDeclaredStrict(): void
+    {
+        $statement = AnalyzedSql::statement('CREATE TABLE t (a INT, b ANY) STRICT');
+        $definition = (new DeclaredTable())->definition($statement->declarations()[0], $statement);
+        self::assertNotNull($definition);
+
+        self::assertEquals(new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'INT', true), $definition->typedColumns['a'] ?? null);
+        self::assertTrue(($definition->typedColumns['b'] ?? null)?->strict);
     }
 
     public function testUniqueConstraintsNamesColumnAndTableConstraints(): void

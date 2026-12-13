@@ -171,6 +171,9 @@ final class DeclaredTable
     /**
      * Converts the foreign keys, naming unnamed ones `foreign_<n>`.
      *
+     * SQLite checks a key when the transaction commits only when it is `DEFERRABLE INITIALLY DEFERRED`; every other
+     * timing, `NOT DEFERRABLE INITIALLY DEFERRED` included, is checked at each statement.
+     *
      * @param list<ForeignKeyConstraint> $constraints
      * @return array<string, ForeignKeyDefinition>
      */
@@ -188,6 +191,7 @@ final class DeclaredTable
                 $constraint->referencedColumns,
                 self::action($constraint->onDelete),
                 self::action($constraint->onUpdate),
+                $constraint->deferrable && $constraint->initiallyDeferred,
             );
         }
 

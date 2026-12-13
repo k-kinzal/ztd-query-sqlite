@@ -70,6 +70,7 @@ final class ColumnDefinitionEditor
             $foreignKey->referencedColumns,
             $foreignKey->onDelete,
             $foreignKey->onUpdate,
+            $foreignKey->deferred,
         );
     }
 

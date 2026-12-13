@@ -89,7 +89,8 @@ final class StatementValidator
             DiagnosticCode::InvalidOrdinal,
             DiagnosticCode::DuplicateAlias,
             DiagnosticCode::GeneratedColumnWrite,
-            DiagnosticCode::NonUpdatableTarget => new InvalidStatementException($sql, $error->code->value, $error->message),
+            DiagnosticCode::NonUpdatableTarget,
+            DiagnosticCode::InvalidRecursion => new InvalidStatementException($sql, $error->code->value, $error->message),
         };
     }
 

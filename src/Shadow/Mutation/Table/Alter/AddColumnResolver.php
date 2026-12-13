@@ -82,12 +82,39 @@ final class AddColumnResolver
             checkConstraints: [...$existing->checkConstraints, ...$added->checkConstraints],
         );
         $projection = (new AlteredTableProjection($this->registry))->quotedColumns($existing->columns);
-        $projection[] = $this->addedValue($existing, $added, $columnName)
-            . ' AS ' . (new AlteredTableProjection($this->registry))->quote($columnName);
+        $projection[] = $this->checkedReference(
+            $existing,
+            $restrictions->refusedWhenPopulatedAndChecked($column, $added->foreignKeys !== []),
+            $this->addedValue($existing, $added, $columnName),
+        ) . ' AS ' . (new AlteredTableProjection($this->registry))->quote($columnName);
 
-        $populatedRefusal = $restrictions->refusedWhenPopulated($column, $added->foreignKeys !== []);
+        $populatedRefusal = $restrictions->refusedWhenPopulated($column);
 
         return (new AlteredTableProjection($this->registry))->alterMutation($sql, $tableName, $tableName, $definition, $projection, $populatedRefusal);
+    }
+
+    /**
+     * Renders the value of the added column so that a row refuses it while the connection checks foreign keys.
+     *
+     * SQLite refuses a REFERENCES column with a default other than NULL only while the connection checks foreign
+     * keys, which it may stop or start doing between statements. The statement therefore asks the connection as it
+     * runs, and each existing row fails it with the message SQLite refuses the column with.
+     *
+     * @param TableDefinition $existing The table the column is added to
+     * @param string|null $refusal Why SQLite refuses the column while it checks foreign keys, or null when it does not
+     * @param string $value The value each existing row takes in the column
+     */
+    public function checkedReference(TableDefinition $existing, ?string $refusal, string $value): string
+    {
+        $first = $existing->columns[0] ?? null;
+        if ($refusal === null || $first === null) {
+            return $value;
+        }
+        $row = ' || substr(typeof(' . (new AlteredTableProjection($this->registry))->quote($first) . '), 1, 0)';
+
+        return '(CASE WHEN (SELECT foreign_keys FROM pragma_foreign_keys) THEN '
+            . (new ColumnStorage())->raise((new ValueLiteralRenderer())->quoteValue($refusal) . $row)
+            . " ELSE $value END)";
     }
 
     /**

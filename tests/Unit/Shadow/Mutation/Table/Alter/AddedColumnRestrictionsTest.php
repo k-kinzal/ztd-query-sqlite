@@ -65,14 +65,9 @@ final class AddedColumnRestrictionsTest extends TestCase
     #[TestWith([true, null, Nullability::Nullable, 'CURRENT_TIME', 'Cannot add a REFERENCES column with non-NULL default value'])]
     #[TestWith([true, null, Nullability::Nullable, 'NULL', null])]
     #[TestWith([true, null, Nullability::Nullable, null, null])]
-    #[TestWith([false, null, Nullability::NonNull, null, 'Cannot add a NOT NULL column with default value NULL'])]
-    #[TestWith([false, null, Nullability::NonNull, '(NULL)', 'Cannot add a NOT NULL column with default value NULL'])]
-    #[TestWith([false, null, Nullability::NonNull, 'CURRENT_TIME', 'Cannot add a column with non-constant default'])]
-    #[TestWith([false, null, Nullability::Nullable, '1+1', 'Cannot add a column with non-constant default'])]
-    #[TestWith([false, null, Nullability::NonNull, '7', null])]
-    #[TestWith([false, GeneratedStorage::Stored, Nullability::NonNull, null, 'cannot add a STORED column'])]
-    #[TestWith([false, GeneratedStorage::Virtual, Nullability::NonNull, null, null])]
-    public function testRefusedWhenPopulatedAnswersTheFirstRestrictionSqliteChecks(
+    #[TestWith([true, GeneratedStorage::Virtual, Nullability::Nullable, null, null])]
+    #[TestWith([false, null, Nullability::Nullable, '1', null])]
+    public function testRefusedWhenPopulatedAndCheckedAnswersTheReferencesRestriction(
         bool $references,
         ?GeneratedStorage $storage,
         Nullability $nullability,
@@ -89,7 +84,44 @@ final class AddedColumnRestrictionsTest extends TestCase
             generatedStorage: $storage,
         );
 
-        self::assertSame($expected, (new AddedColumnRestrictions())->refusedWhenPopulated($column, $references));
+        self::assertSame($expected, (new AddedColumnRestrictions())->refusedWhenPopulatedAndChecked($column, $references));
+    }
+
+    #[TestWith([null, Nullability::NonNull, null, 'Cannot add a NOT NULL column with default value NULL'])]
+    #[TestWith([null, Nullability::NonNull, '(NULL)', 'Cannot add a NOT NULL column with default value NULL'])]
+    #[TestWith([null, Nullability::NonNull, 'CURRENT_TIME', 'Cannot add a column with non-constant default'])]
+    #[TestWith([null, Nullability::Nullable, '1+1', 'Cannot add a column with non-constant default'])]
+    #[TestWith([null, Nullability::NonNull, '7', null])]
+    #[TestWith([null, Nullability::Nullable, '1', null])]
+    #[TestWith([GeneratedStorage::Stored, Nullability::NonNull, null, 'cannot add a STORED column'])]
+    #[TestWith([GeneratedStorage::Virtual, Nullability::NonNull, null, null])]
+    public function testRefusedWhenPopulatedAnswersTheFirstRestrictionSqliteChecks(
+        ?GeneratedStorage $storage,
+        Nullability $nullability,
+        ?string $default,
+        ?string $expected,
+    ): void {
+        $column = new ColumnDeclaration(
+            'v',
+            new TypeHint(TypeCategory::Integer, 'INTEGER'),
+            $nullability,
+            hasDefault: $default !== null,
+            generated: $storage !== null,
+            defaultExpression: $default,
+            generatedStorage: $storage,
+        );
+
+        self::assertSame($expected, (new AddedColumnRestrictions())->refusedWhenPopulated($column));
+    }
+
+    #[TestWith(['1', '1'])]
+    #[TestWith(['(NULL)', null])]
+    #[TestWith([null, null])]
+    public function testDefaultOfAnswersTheDefaultUnlessItIsTheLiteralNull(?string $default, ?string $expected): void
+    {
+        $column = new ColumnDeclaration('v', new TypeHint(TypeCategory::Integer, 'INTEGER'), hasDefault: $default !== null, defaultExpression: $default);
+
+        self::assertSame($expected, (new AddedColumnRestrictions())->defaultOf($column));
     }
 
     #[TestWith(['NULL', true])]

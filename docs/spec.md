@@ -237,9 +237,10 @@ Grammar rules: SQLite has 14 DDL-related `cmd` alternatives covering tables, ind
 
 `ADD COLUMN` refuses the columns SQLite refuses to add, with SQLite's own message in an `InvalidStatementException`:
 a `PRIMARY KEY` or `UNIQUE` column always; and, when the table holds a row, a `REFERENCES` column with a default
-other than NULL (ZTD enforces foreign keys as `PRAGMA foreign_keys = ON` does), a `NOT NULL` column whose default is
-NULL, a column whose default is not a constant (such as `CURRENT_TIMESTAMP` or an expression in parentheses), and a
-`STORED` generated column. A refused statement leaves the table as it was.
+other than NULL (only while the connection's `foreign_keys` setting is on; this refusal is a database error that
+quotes SQLite's message), a `NOT NULL` column whose default is NULL, a column whose default is not a constant (such as
+`CURRENT_TIMESTAMP` or an expression in parentheses), and a `STORED` generated column. A refused statement leaves the
+table as it was.
 
 **Design Decision:** SQLite's ALTER TABLE is intentionally limited compared to MySQL/PostgreSQL. The grammar defines exactly 4 operations and ZTD supports all of them. Operations not listed above throw `UnsupportedSqlException`.
 

@@ -97,6 +97,31 @@ final class SqlitePlatformTest extends TestCase
         );
     }
 
+    /**
+     * @param list<array<string, mixed>> $rows
+     */
+    #[\PHPUnit\Framework\Attributes\TestWith([[['foreign_keys' => 1]], true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([[['foreign_keys' => '1']], true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([[['foreign_keys' => 0]], false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([[], false])]
+    public function testEnforcesForeignKeysAnswersWhatTheConnectionsPragmaSays(array $rows, bool $expected): void
+    {
+        $statement = self::createStub(StatementInterface::class);
+        $statement->method('fetchAll')->willReturn($rows);
+        $connection = self::createMock(ConnectionInterface::class);
+        $connection->expects(self::once())->method('query')->with('PRAGMA foreign_keys')->willReturn($statement);
+
+        self::assertSame($expected, (new SqlitePlatform())->enforcesForeignKeys($connection));
+    }
+
+    public function testEnforcesForeignKeysIsFalseWhenThePragmaCannotBeRead(): void
+    {
+        $connection = self::createStub(ConnectionInterface::class);
+        $connection->method('query')->willReturn(false);
+
+        self::assertFalse((new SqlitePlatform())->enforcesForeignKeys($connection));
+    }
+
     public function testCreateRewriterProvidesIndependentSqlBehavior(): void
     {
         $statement = static::createStub(StatementInterface::class);

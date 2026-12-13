@@ -120,6 +120,42 @@ final class AddColumnResolverTest extends TestCase
         $pdo->query('SELECT ' . $resolver->addedValue($existing, $added, 'b') . ' FROM (SELECT 1 AS "a")');
     }
 
+    public function testCheckedReferenceRefusesARowWhileTheConnectionChecksForeignKeys(): void
+    {
+        $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $pdo->exec('PRAGMA foreign_keys = ON');
+        $existing = new TableDefinition(['a'], ['a' => 'INT'], [], [], []);
+        $value = (new AddColumnResolver(new TableDefinitionRegistry(), new SqliteSchemaParser()))
+            ->checkedReference($existing, 'Cannot add a REFERENCES column with non-NULL default value', '7');
+
+        $empty = $pdo->query("SELECT $value FROM (SELECT 1 AS \"a\") WHERE 0");
+        self::assertNotFalse($empty);
+        self::assertSame([], $empty->fetchAll(PDO::FETCH_NUM));
+        $this->expectExceptionMessage('Cannot add a REFERENCES column with non-NULL default value');
+
+        $pdo->query("SELECT $value FROM (SELECT 1 AS \"a\")");
+    }
+
+    public function testCheckedReferenceIsTheValueWhileTheConnectionDoesNotCheckForeignKeys(): void
+    {
+        $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $pdo->exec('PRAGMA foreign_keys = OFF');
+        $existing = new TableDefinition(['a'], ['a' => 'INT'], [], [], []);
+        $value = (new AddColumnResolver(new TableDefinitionRegistry(), new SqliteSchemaParser()))
+            ->checkedReference($existing, 'Cannot add a REFERENCES column with non-NULL default value', '7');
+
+        $rows = $pdo->query("SELECT $value FROM (SELECT 1 AS \"a\")");
+        self::assertNotFalse($rows);
+        self::assertSame([[7]], $rows->fetchAll(PDO::FETCH_NUM));
+    }
+
+    public function testCheckedReferenceLeavesAValueNothingRefusesAsItIs(): void
+    {
+        $existing = new TableDefinition(['a'], ['a' => 'INT'], [], [], []);
+
+        self::assertSame('7', (new AddColumnResolver(new TableDefinitionRegistry(), new SqliteSchemaParser()))->checkedReference($existing, null, '7'));
+    }
+
     public function testAddedValueIsTheDefaultOfAColumnOfATableThatIsNotStrict(): void
     {
         $existing = new TableDefinition(['a'], ['a' => 'INT'], [], [], []);

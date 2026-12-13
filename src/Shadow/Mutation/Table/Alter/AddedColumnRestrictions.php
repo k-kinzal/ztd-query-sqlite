@@ -15,10 +15,12 @@ use ZtdQuery\Exception\InvalidStatementException;
  * SQLite never rewrites a table to add a column: it appends the column to the stored definition, and every
  * existing row reads the column's default. A column that would need more than that is refused. A PRIMARY KEY or a
  * UNIQUE column is refused outright. The others are refused only when the table holds a row, because only then
- * would a row read the default: a REFERENCES column with a default other than NULL (while foreign keys are
- * enforced, which ZTD always does), a NOT NULL column whose default is NULL, a column whose default is not a
- * constant, and a STORED generated column. SQLite checks them in that order, and refuses with the first that
- * applies. A default written as the literal NULL, however parenthesized, counts as no default.
+ * would a row read the default: a REFERENCES column with a default other than NULL (while the connection checks
+ * foreign keys), a NOT NULL column whose default is NULL, a column whose default is not a constant, and a STORED
+ * generated column. SQLite checks them in that order, and refuses with the first that applies. A default written as
+ * the literal NULL, however parenthesized, counts as no default. Whether the connection checks foreign keys is known
+ * only when the statement runs, so the REFERENCES column is refused by the statement itself
+ * ({@see AddColumnResolver::checkedReference()}), before any of the others.
  *
  * @visibility ZtdQuery\Platform\Sqlite
  */
@@ -50,27 +52,47 @@ final class AddedColumnRestrictions
     }
 
     /**
-     * Answers why SQLite refuses to add the column to a table that holds a row, or null when it does not.
+     * Answers why SQLite refuses to add the column to a table that holds a row while the connection checks foreign
+     * keys, or null when it does not.
      *
      * @param ColumnDeclaration $column The column the statement adds
      * @param bool $references Whether the column declares a foreign key
      */
-    public function refusedWhenPopulated(ColumnDeclaration $column, bool $references): ?string
+    public function refusedWhenPopulatedAndChecked(ColumnDeclaration $column, bool $references): ?string
+    {
+        return $references && !$column->generated && $this->defaultOf($column) !== null
+            ? 'Cannot add a REFERENCES column with non-NULL default value'
+            : null;
+    }
+
+    /**
+     * Answers why SQLite refuses to add the column to a table that holds a row, whatever the connection checks, or
+     * null when it does not.
+     *
+     * @param ColumnDeclaration $column The column the statement adds
+     */
+    public function refusedWhenPopulated(ColumnDeclaration $column): ?string
     {
         if ($column->generated) {
             return $column->generatedStorage === GeneratedStorage::Stored ? 'cannot add a STORED column' : null;
         }
-        $default = $column->hasDefault ? $column->defaultExpression : null;
-        if ($default !== null && $this->isNull($default)) {
-            $default = null;
-        }
+        $default = $this->defaultOf($column);
 
         return match (true) {
-            $references && $default !== null => 'Cannot add a REFERENCES column with non-NULL default value',
             $column->nullability === Nullability::NonNull && $default === null => 'Cannot add a NOT NULL column with default value NULL',
             $default !== null && !$this->isConstant($default) => 'Cannot add a column with non-constant default',
             default => null,
         };
+    }
+
+    /**
+     * Answers the default the column is declared with, or null when it has none or it is the literal NULL.
+     */
+    public function defaultOf(ColumnDeclaration $column): ?string
+    {
+        $default = $column->hasDefault ? $column->defaultExpression : null;
+
+        return $default !== null && $this->isNull($default) ? null : $default;
     }
 
     /**

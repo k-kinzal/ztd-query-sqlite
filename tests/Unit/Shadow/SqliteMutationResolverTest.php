@@ -56,6 +56,7 @@ use ZtdQuery\Shadow\ShadowTableState;
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\SqliteStatementAnalyzer::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementText::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementTokens::class)]
+#[UsesClass(\ZtdQuery\Exception\TableAlreadyExistsException::class)]
 final class SqliteMutationResolverTest extends TestCase
 {
     public function testResolveInsert(): void
@@ -180,7 +181,7 @@ final class SqliteMutationResolverTest extends TestCase
         ));
         $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
 
-        $this->expectException(UnsupportedSqlException::class);
+        $this->expectException(\ZtdQuery\Exception\TableAlreadyExistsException::class);
         $resolver->resolve('CREATE TABLE users (id INTEGER PRIMARY KEY)', QueryKind::DDL_SIMULATED);
     }
 
@@ -1386,7 +1387,7 @@ final class SqliteMutationResolverTest extends TestCase
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
         $resolver = new SqliteMutationResolver($store, $registry, new SqliteSchemaParser());
-        $this->expectException(UnsupportedSqlException::class);
+        $this->expectException(\ZtdQuery\Exception\TableAlreadyExistsException::class);
         $resolver->resolve('CREATE TABLE t (id INTEGER)', QueryKind::DDL_SIMULATED);
     }
 
@@ -2460,7 +2461,7 @@ final class SqliteMutationResolverTest extends TestCase
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
         $resolver = new SqliteMutationResolver(new ShadowStore(), $registry, new SqliteSchemaParser());
-        $this->expectException(UnsupportedSqlException::class);
+        $this->expectException(\ZtdQuery\Exception\TableAlreadyExistsException::class);
         $resolver->resolve('CREATE TABLE t (id INTEGER PRIMARY KEY)', QueryKind::DDL_SIMULATED);
     }
 

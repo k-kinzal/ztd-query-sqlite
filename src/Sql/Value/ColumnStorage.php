@@ -30,6 +30,13 @@ use ZtdQuery\Schema\ColumnDeclaration;
 final class ColumnStorage
 {
     /**
+     * What a message raised by raise() starts with, ahead of the SQLSTATE and the error code it stands for.
+     *
+     * A JSON path starts with `$`, so no path the application writes is refused with a message that starts so.
+     */
+    public const RAISED = 'ZTD-REFUSAL/';
+
+    /**
      * Renders the value the column stores; a strict column fails the statement on a value it refuses.
      */
     public function of(string $value, ?ColumnDeclaration $type, string $table, string $column): string
@@ -109,7 +116,7 @@ final class ColumnStorage
         $refused = "CASE typeof($stored) WHEN 'integer' THEN 'INT' ELSE upper(typeof($stored)) END";
 
         return "CASE WHEN $conforms THEN $stored ELSE "
-            . $this->raise("'cannot store ' || $refused || " . (new ValueLiteralRenderer())->quoteValue(" value in $type column $name"))
+            . $this->raise("'cannot store ' || $refused || " . (new ValueLiteralRenderer())->quoteValue(" value in $type column $name"), '23000', 19)
             . ' END';
     }
 
@@ -142,7 +149,7 @@ final class ColumnStorage
         $number = $this->numeric($value);
 
         return "CASE WHEN typeof($number) = 'integer' THEN $number ELSE "
-            . $this->raise("'datatype mismatch' || substr(typeof($number), 1, 0)") . ' END';
+            . $this->raise("'datatype mismatch' || substr(typeof($number), 1, 0)", 'HY000', 20) . ' END';
     }
 
     /**
@@ -151,9 +158,16 @@ final class ColumnStorage
      * A SELECT cannot raise an error of its own, so the message is given as a JSON path, which SQLite refuses with
      * an error that quotes it. The message has to be computed from the row, or SQLite would evaluate the expression
      * once before the first row, and fail the statement whether or not a row reaches it.
+     *
+     * SQLite reports every such failure as its own error 1, so the path carries, after RAISED, the SQLSTATE and the
+     * error code SQLite reports for the refusal it stands for, which is what the statement is refused with.
+     *
+     * @param string $message SQL computing the message SQLite words the refusal with
+     * @param string $sqlState The SQLSTATE PDO reports for the refusal, such as `23000`
+     * @param int $code The error code SQLite reports for it, such as 19
      */
-    public function raise(string $message): string
+    public function raise(string $message, string $sqlState, int $code): string
     {
-        return "json_extract('{}', $message)";
+        return sprintf("json_extract('{}', '%s%s/%d/' || %s)", self::RAISED, $sqlState, $code, $message);
     }
 }

@@ -530,9 +530,8 @@ whose bytes are such text (`x'3432'`, for example) is therefore read back as the
 
 In a `STRICT` table, a value that is not of the declared type after conversion (`INT`, `INTEGER`, `REAL`, `TEXT`,
 `BLOB`) fails the statement with the message SQLite gives: `cannot store TEXT value in INTEGER column readings.value`.
-A column declared `ANY` keeps every value as it is given. The message is raised from the generated SELECT, so the
-exception is a `ZtdPdoException` whose message contains SQLite's (`bad JSON path: 'cannot store ...'`), not a
-`PDOException` with SQLSTATE `23000` and driver code 19.
+A column declared `ANY` keeps every value as it is given. The message is raised from the generated SELECT and reported
+as SQLite reports it, with SQLSTATE `23000` and driver code 19.
 
 The generated columns of a `STRICT` table, `VIRTUAL` or `STORED`, are computed when a row is written, over the
 values the row stores, and refused in the same way when the column cannot store the value. This holds for the row an
@@ -625,7 +624,7 @@ A table dropped or renamed in the session is gone for the session under its old 
 
 | Operation | Detection | Behavior |
 |-----------|-----------|----------|
-| CREATE TABLE existing_table | ZTD | `UnsupportedSqlException` (Table already exists) |
+| CREATE TABLE existing_table | ZTD | `TableAlreadyExistsException` |
 | CREATE TABLE IF NOT EXISTS | ZTD | No action (table already exists) |
 
 ### CHECK Constraints
@@ -723,7 +722,7 @@ When an unsupported SQL statement is executed, behavior depends on configuration
 9. **Limited ALTER TABLE** - Only ADD COLUMN, DROP COLUMN, RENAME TABLE, and RENAME COLUMN are supported (all 4 grammar alternatives).
 10. **No stored procedures / functions** - SQLite has no server-side programming.
 11. **Triggers** - Not simulated.
-12. **Type affinity** - A BLOB whose bytes are valid text is read back as text, and errors from STRICT tables and the rowid carry SQLite's message but not its SQLSTATE and driver code (see [Column Affinity](#column-affinity)).
+12. **Type affinity** - A BLOB whose bytes are valid text is read back as text (see [Column Affinity](#column-affinity)).
 13. **Virtual tables** - FTS, R-Tree, and other virtual table modules are unsupported.
 
 ---

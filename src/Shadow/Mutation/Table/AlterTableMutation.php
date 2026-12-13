@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table;
 
+use ZtdQuery\Exception\Database\DatabaseError;
 use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\TableAlreadyExistsException;
 use ZtdQuery\Schema\TableDefinition;
@@ -46,7 +47,7 @@ final class AlterTableMutation implements ShadowMutation
             throw new TableAlreadyExistsException($this->sql, $this->targetTable);
         }
         if ($this->populatedRefusal !== null && $rows !== []) {
-            throw new InvalidStatementException($this->sql, 'alter_populated_table', $this->populatedRefusal);
+            throw new InvalidStatementException($this->sql, 'alter_populated_table', $this->populatedRefusal, new DatabaseError('HY000', 1, $this->populatedRefusal));
         }
 
         $this->registry->markRemoved($this->sourceTable);

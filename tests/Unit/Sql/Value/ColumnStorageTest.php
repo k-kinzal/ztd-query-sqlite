@@ -178,13 +178,13 @@ final class ColumnStorageTest extends TestCase
         self::assertSame('+"v"', (new ColumnStorage())->strict('+"v"', 'ANY', 't.c'));
     }
 
-    public function testRaiseFailsTheStatementWithTheMessage(): void
+    public function testRaiseFailsTheStatementWithTheMessageAndWhatSqliteReportsForIt(): void
     {
         $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 
-        $this->expectExceptionMessage('cannot store TEXT value in INT column t.c');
+        $this->expectExceptionMessage(ColumnStorage::RAISED . '23000/19/cannot store TEXT value in INT column t.c');
 
-        $pdo->query('SELECT ' . (new ColumnStorage())->raise("'cannot store TEXT value in INT column t.c' || substr(v, 1, 0)") . " FROM (SELECT 'x' AS v)");
+        $pdo->query('SELECT ' . (new ColumnStorage())->raise("'cannot store TEXT value in INT column t.c' || substr(v, 1, 0)", '23000', 19) . " FROM (SELECT 'x' AS v)");
     }
 
     public function testNumericConvertsTextThatIsANumberAsANumericColumnDoes(): void

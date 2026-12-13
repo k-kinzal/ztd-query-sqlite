@@ -28,10 +28,14 @@ final class LinkedSqlite
      * @param bool $checksGenerated Whether a STRICT table refuses a generated value its column cannot store
      * @param string|null $addedGeneratedRefusal The message ALTER TABLE ADD COLUMN fails with when a populated STRICT
      *     table refuses the generated value of the column added, or null when it does not refuse it
+     * @param string $addedGeneratedSqlState The SQLSTATE PDO reports with that message
+     * @param int $addedGeneratedCode The error code SQLite reports with that message
      */
     public function __construct(
         public readonly bool $checksGenerated,
         public readonly ?string $addedGeneratedRefusal,
+        public readonly string $addedGeneratedSqlState = '23000',
+        public readonly int $addedGeneratedCode = 19,
     ) {
     }
 
@@ -69,8 +73,11 @@ final class LinkedSqlite
             && $sqlite->exec('INSERT INTO "stored" ("a") VALUES (\'x\')') === false
             && $sqlite->exec('INSERT INTO "virtual" ("a") VALUES (\'x\')') === false;
         $added = $strict ? $sqlite->exec('ALTER TABLE "populated" ADD COLUMN "b" INT AS ("a" || \'x\')') : 0;
-        $message = $sqlite->errorInfo()[2] ?? null;
+        [$sqlState, $code, $message] = $sqlite->errorInfo() + [null, null, null];
+        if ($added !== false || !is_string($message)) {
+            return new self($checksGenerated, null);
+        }
 
-        return new self($checksGenerated, $added === false && is_string($message) ? $message : null);
+        return new self($checksGenerated, $message, is_string($sqlState) ? $sqlState : '23000', is_int($code) ? $code : 19);
     }
 }

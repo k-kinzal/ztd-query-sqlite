@@ -7,6 +7,7 @@ namespace ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\Alter;
 use SqlSemantics\Nullability;
 use SqlSemantics\Schema\ColumnDeclaration;
 use SqlSemantics\Schema\GeneratedStorage;
+use ZtdQuery\Exception\Database\DatabaseError;
 use ZtdQuery\Exception\InvalidStatementException;
 
 /**
@@ -35,7 +36,7 @@ final class AddedColumnRestrictions
     {
         $refusal = $this->alwaysRefused($column);
         if ($refusal !== null) {
-            throw new InvalidStatementException($sql, 'alter_add_column', $refusal);
+            throw new InvalidStatementException($sql, 'alter_add_column', $refusal, new DatabaseError('HY000', 1, $refusal));
         }
     }
 

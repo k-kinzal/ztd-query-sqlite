@@ -113,7 +113,7 @@ final class AddColumnResolver
         $row = ' || substr(typeof(' . (new AlteredTableProjection($this->registry))->quote($first) . '), 1, 0)';
 
         return '(CASE WHEN (SELECT foreign_keys FROM pragma_foreign_keys) THEN '
-            . (new ColumnStorage())->raise((new ValueLiteralRenderer())->quoteValue($refusal) . $row)
+            . (new ColumnStorage())->raise((new ValueLiteralRenderer())->quoteValue($refusal) . $row, 'HY000', 1)
             . " ELSE $value END)";
     }
 
@@ -137,14 +137,17 @@ final class AddColumnResolver
         $generated = $added->generatedExpressions[$columnName] ?? null;
         $value = $storage->converted('+(' . ($generated ?? $default) . ')', Affinity::of($type));
         $conforms = $storage->conforms($value, $type->nativeType);
-        $refusal = $generated === null ? 'type mismatch on DEFAULT' : ($this->sqlite ?? LinkedSqlite::linked())->addedGeneratedRefusal;
+        $sqlite = $this->sqlite ?? LinkedSqlite::linked();
+        [$refusal, $sqlState, $code] = $generated === null
+            ? ['type mismatch on DEFAULT', 'HY000', 1]
+            : [$sqlite->addedGeneratedRefusal, $sqlite->addedGeneratedSqlState, $sqlite->addedGeneratedCode];
         if ($conforms === null || $refusal === null) {
             return $default;
         }
         $row = ' || substr(typeof(' . (new AlteredTableProjection($this->registry))->quote($first) . '), 1, 0)';
 
         return "CASE WHEN $conforms THEN " . ($generated === null ? $value : 'NULL') . ' ELSE '
-            . $storage->raise((new ValueLiteralRenderer())->quoteValue($refusal) . $row) . ' END';
+            . $storage->raise((new ValueLiteralRenderer())->quoteValue($refusal) . $row, $sqlState, $code) . ' END';
     }
 
     /**

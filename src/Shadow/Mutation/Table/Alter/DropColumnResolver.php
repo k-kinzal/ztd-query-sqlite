@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\Alter;
 
 use ZtdQuery\Exception\ColumnNotFoundException;
+use ZtdQuery\Exception\Database\DatabaseError;
 use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\Sqlite\Sql\Analysis\CheckExpressions;
@@ -44,11 +45,9 @@ final class DropColumnResolver
 
         foreach ($existing->checkConstraints as $check) {
             if ((new CheckExpressions())->references($check->expression, $columnName)) {
-                throw new InvalidStatementException(
-                    $sql,
-                    'alter_drop_column',
-                    sprintf('error in table %s after drop column: no such column: %s', $tableName, $columnName),
-                );
+                $refusal = sprintf('error in table %s after drop column: no such column: %s', $tableName, $columnName);
+
+                throw new InvalidStatementException($sql, 'alter_drop_column', $refusal, new DatabaseError('HY000', 1, $refusal));
             }
         }
         $definition = $this->definitionWithoutColumn($existing, $columnName);

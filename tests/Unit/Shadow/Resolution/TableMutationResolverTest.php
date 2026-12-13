@@ -10,7 +10,6 @@ use PHPUnit\Framework\TestCase;
 use Tests\Fake\AnalyzedSql;
 use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnknownSchemaException;
-use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\Sqlite\Schema\SqliteSchemaParser;
 use ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\AlterTableMutation;
 use ZtdQuery\Platform\Sqlite\Shadow\Resolution\TableMutationResolver;
@@ -38,6 +37,7 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\SqliteStatementAnalyzer::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementText::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementTokens::class)]
+#[UsesClass(\ZtdQuery\Exception\TableAlreadyExistsException::class)]
 final class TableMutationResolverTest extends TestCase
 {
     public function testResolveCreateTable(): void
@@ -52,7 +52,7 @@ final class TableMutationResolverTest extends TestCase
         $registry = new TableDefinitionRegistry();
         $registry->register('users', new TableDefinition(['id', 'name', 'email'], ['id' => 'INTEGER', 'name' => 'TEXT', 'email' => 'TEXT'], ['id'], ['id', 'name'], []));
         $resolver = new TableMutationResolver($registry, new SqliteSchemaParser());
-        $this->expectException(UnsupportedSqlException::class);
+        $this->expectException(\ZtdQuery\Exception\TableAlreadyExistsException::class);
         AnalyzedSql::resolveCreateTable($resolver, 'CREATE TABLE users (id INTEGER PRIMARY KEY)');
     }
 
@@ -577,7 +577,7 @@ final class TableMutationResolverTest extends TestCase
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
         $resolver = new TableMutationResolver($registry, new SqliteSchemaParser());
-        $this->expectException(UnsupportedSqlException::class);
+        $this->expectException(\ZtdQuery\Exception\TableAlreadyExistsException::class);
         AnalyzedSql::resolveCreateTable($resolver, 'CREATE TABLE t (id INTEGER)');
     }
 
@@ -804,7 +804,7 @@ final class TableMutationResolverTest extends TestCase
         $registry = new TableDefinitionRegistry();
         $registry->register('t', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], [], []));
         $resolver = new TableMutationResolver($registry, new SqliteSchemaParser());
-        $this->expectException(UnsupportedSqlException::class);
+        $this->expectException(\ZtdQuery\Exception\TableAlreadyExistsException::class);
         AnalyzedSql::resolveCreateTable($resolver, 'CREATE TABLE t (id INTEGER PRIMARY KEY)');
     }
 

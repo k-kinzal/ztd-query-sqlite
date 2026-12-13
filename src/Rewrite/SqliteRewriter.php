@@ -194,7 +194,6 @@ final class SqliteRewriter implements SqlRewriter, RewriteStateCommitter, CheckC
      *
      * A write is refused with SQLITE_CONSTRAINT and the name of the constraint, or the text of its condition; an
      * ALTER TABLE adding a column whose constraint an existing row breaks is refused with SQLITE_ERROR and no name.
-     * `OR IGNORE` leaves such a row out, which ZTD does not simulate, so the statement is refused as unsupported.
      *
      * {@inheritDoc}
      */
@@ -204,27 +203,7 @@ final class SqliteRewriter implements SqlRewriter, RewriteStateCommitter, CheckC
         if ($altered) {
             return new CheckViolationException($sql, $tableName, $label, 'CHECK constraint failed', 'HY000', 1);
         }
-        if ($this->ignoresRows($sql)) {
-            return new UnsupportedSqlException($sql, 'OR IGNORE leaving out a row that breaks a CHECK constraint');
-        }
 
         return new CheckViolationException($sql, $tableName, $label, 'CHECK constraint failed: ' . $label, '23000', 19);
-    }
-
-    /**
-     * Answers whether a write leaves out the rows that break a constraint, with `OR IGNORE`.
-     */
-    public function ignoresRows(string $sql): bool
-    {
-        $statement = $this->analyzer->analyze($sql);
-        foreach ($statement === null ? [] : $statement->tree()->find('orconf') as $clause) {
-            foreach ($clause->tokens() as $token) {
-                if ($token->name === 'IGNORE') {
-                    return true;
-                }
-            }
-        }
-
-        return false;
     }
 }

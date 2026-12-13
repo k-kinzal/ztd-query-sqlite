@@ -1194,21 +1194,10 @@ final class SqliteRewriterTest extends \PHPUnit\Framework\TestCase
         self::assertSame(1, $refusal->getDriverErrorCode());
     }
 
-    public function testCheckViolationRefusesOrIgnoreAsUnsupported(): void
+    public function testCheckViolationNamesTheConstraintAnIgnoringStatementBreaks(): void
     {
         $rewriter = new SqliteRewriter(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
-        $refusal = $rewriter->checkViolation('INSERT OR IGNORE INTO t VALUES (-1)', 't', new \ZtdQuery\Schema\CheckConstraint(null, 'qty > 0'), false);
-        self::assertInstanceOf(UnsupportedSqlException::class, $refusal);
-    }
-
-    #[TestWith(['INSERT OR IGNORE INTO t VALUES (1)', true])]
-    #[TestWith(['UPDATE OR IGNORE t SET a = 1', true])]
-    #[TestWith(['INSERT OR REPLACE INTO t VALUES (1)', false])]
-    #[TestWith(['INSERT INTO t VALUES (1)', false])]
-    #[TestWith(['NOT SQL', false])]
-    public function testIgnoresRowsAnswersWhetherTheWriteSaysOrIgnore(string $sql, bool $expected): void
-    {
-        $rewriter = new SqliteRewriter(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());
-        self::assertSame($expected, $rewriter->ignoresRows($sql));
+        $refusal = $rewriter->checkViolation('INSERT OR IGNORE INTO t VALUES (-1)', 't', new \ZtdQuery\Schema\CheckConstraint('cb', 'qty > 0'), false);
+        self::assertSame('CHECK constraint failed: cb', $refusal->getMessage());
     }
 }

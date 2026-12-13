@@ -56,8 +56,9 @@ final class InsertMutationResolver
             $insert->ignore,
             tableDefinition: $definition,
             sql: $sql,
-            validateConstraints: !$insert->ignore,
+            validateConstraints: true,
             candidateKeys: $definition?->candidateKeys(),
+            leavesOutBrokenRows: $insert->ignore,
         );
     }
 
@@ -77,7 +78,7 @@ final class InsertMutationResolver
         $primaryKeys = $definition !== null ? $definition->primaryKeys : [];
         $candidateKeys = $this->candidateKeys($insert, $tableName);
         if ($upsert === null || $upsert->action === UpsertAction::DoNothing || $upsert->assignments === []) {
-            return new InsertMutation($tableName, $primaryKeys, true, $definition, $sql, true, $candidateKeys);
+            return new InsertMutation($tableName, $primaryKeys, true, $definition, $sql, true, $candidateKeys, leavesOutBrokenRows: $insert->ignore);
         }
         $databaseEvaluated = $candidateKeys !== null && $candidateKeys->keys() !== [];
         $expressions = new UpsertExpressions($statement, $tableName, $sql);
@@ -107,6 +108,7 @@ final class InsertMutationResolver
             updateSqlPredicate: $predicate,
             tableDefinition: $definition,
             sql: $sql,
+            leavesOutBrokenProposals: $insert->ignore,
         );
     }
 

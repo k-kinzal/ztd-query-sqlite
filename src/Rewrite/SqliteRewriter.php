@@ -190,6 +190,16 @@ final class SqliteRewriter implements SqlRewriter, RewriteStateCommitter, CheckC
     }
 
     /**
+     * SQLite does not describe the row it refuses, so there is nothing to ask.
+     *
+     * {@inheritDoc}
+     */
+    public function failingRowQuery(string $tableName, array $columns): ?string
+    {
+        return null;
+    }
+
+    /**
      * Refuses a statement as SQLite refuses a row breaking a CHECK constraint.
      *
      * A write is refused with SQLITE_CONSTRAINT and the name of the constraint, or the text of its condition; an
@@ -197,7 +207,7 @@ final class SqliteRewriter implements SqlRewriter, RewriteStateCommitter, CheckC
      *
      * {@inheritDoc}
      */
-    public function checkViolation(string $sql, string $tableName, CheckConstraint $check, bool $altered): SimulationException
+    public function checkViolation(string $sql, string $tableName, CheckConstraint $check, bool $altered, ?array $failingRow = null): SimulationException
     {
         $label = CheckExpressions::label($check);
         if ($altered) {

@@ -1172,6 +1172,11 @@ final class SqliteRewriterTest extends \PHPUnit\Framework\TestCase
         self::assertSame(7, (int) $statement->fetchColumn());
     }
 
+    public function testFailingRowQueryIsNullAsTheRefusalDoesNotDescribeTheRow(): void
+    {
+        self::assertNull((new SqliteRewriter(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser()))->failingRowQuery('t', ['id']));
+    }
+
     public function testCheckViolationRefusesAWriteWithTheNameOrTheCondition(): void
     {
         $rewriter = new SqliteRewriter(new ShadowStore(), new TableDefinitionRegistry(), new SqliteSchemaParser());

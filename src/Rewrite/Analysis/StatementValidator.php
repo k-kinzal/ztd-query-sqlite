@@ -90,6 +90,7 @@ final class StatementValidator
             DiagnosticCode::DuplicateAlias,
             DiagnosticCode::GeneratedColumnWrite,
             DiagnosticCode::NonUpdatableTarget,
+            DiagnosticCode::UnknownDeleteTarget,
             DiagnosticCode::InvalidRecursion => new InvalidStatementException($sql, $error->code->value, $error->message),
         };
     }

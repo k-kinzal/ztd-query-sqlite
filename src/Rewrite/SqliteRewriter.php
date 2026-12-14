@@ -28,6 +28,7 @@ use ZtdQuery\Rewrite\SqlRewriter;
 use ZtdQuery\Schema\CheckConstraint;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Schema\ViewDefinitionSet;
+use ZtdQuery\Shadow\Row\GeneratedKeys;
 use ZtdQuery\Shadow\ShadowStore;
 use ZtdQuery\Sql\TransactionStatement;
 
@@ -162,9 +163,9 @@ final class SqliteRewriter implements SqlRewriter, RewriteStateCommitter, CheckC
      *     $rewriter->commitRewriteState();
      *     $rewriter->rewrite('SELECT 2')->sql() // => 'SELECT 2'
      */
-    public function commitRewriteState(): void
+    public function commitRewriteState(GeneratedKeys $generated = new GeneratedKeys()): void
     {
-        $this->identities->commitProjection();
+        $this->identities->commitProjection($generated);
     }
 
     /**

@@ -114,12 +114,12 @@ final class AddedColumnRestrictions
     public function isConstant(string $default): bool
     {
         $name = '/^(?:[A-Za-z_][A-Za-z0-9_$]*|"(?:[^"]|"")*"|\[[^\]]*\]|`(?:[^`]|``)*`)$/';
-        if (preg_match($name, trim($default)) === 1) {
-            return preg_match('/^CURRENT_(?:TIME|DATE|TIMESTAMP)$/i', trim($default)) !== 1;
+        if (preg_match($name, trim($default, " \n\r\t\v\x00")) === 1) {
+            return preg_match('/^CURRENT_(?:TIME|DATE|TIMESTAMP)$/i', trim($default, " \n\r\t\v\x00")) !== 1;
         }
         $literal = '(?:[0-9]+(?:\.[0-9]*)?(?:[eE][+-]?[0-9]+)?|\.[0-9]+(?:[eE][+-]?[0-9]+)?|0[xX][0-9a-fA-F]+'
             . "|'(?:[^']|'')*'|[xX]'[0-9a-fA-F]*'|NULL|TRUE|FALSE)";
-        $value = preg_replace('/\s+COLLATE\s+\S+$/i', '', trim($default)) ?? $default;
+        $value = preg_replace('/\s+COLLATE\s+\S+$/i', '', trim($default, " \n\r\t\v\x00")) ?? $default;
         do {
             $previous = $value;
             $value = ltrim($this->unwrapped($value), "+- \t\r\n");
@@ -133,9 +133,9 @@ final class AddedColumnRestrictions
      */
     public function unwrapped(string $expression): string
     {
-        $value = trim($expression);
+        $value = trim($expression, " \n\r\t\v\x00");
         while (str_starts_with($value, '(') && str_ends_with($value, ')') && $this->enclosesWhole($value)) {
-            $value = trim(substr($value, 1, -1));
+            $value = trim(substr($value, 1, -1), " \n\r\t\v\x00");
         }
 
         return $value;

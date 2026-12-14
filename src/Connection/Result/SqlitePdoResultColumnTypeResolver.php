@@ -24,7 +24,7 @@ final class SqlitePdoResultColumnTypeResolver implements ResultColumnTypeResolve
         }
 
         $nativeType = $metadata['native_type'] ?? '';
-        if (!is_string($nativeType) || trim($nativeType) === '' || strcasecmp($nativeType, 'null') === 0) {
+        if (!is_string($nativeType) || trim($nativeType, " \n\r\t\v\x00") === '' || strcasecmp($nativeType, 'null') === 0) {
             return new ColumnDeclaration(ColumnTypeFamily::UNKNOWN, is_string($nativeType) ? $nativeType : '');
         }
         if (strcasecmp($nativeType, 'string') === 0) {

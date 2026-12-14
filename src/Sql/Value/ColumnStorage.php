@@ -112,7 +112,7 @@ final class ColumnStorage
         if ($conforms === null) {
             return $stored;
         }
-        $type = strtoupper(trim($declaredType));
+        $type = strtoupper(trim($declaredType, " \n\r\t\v\x00"));
         $refused = "CASE typeof($stored) WHEN 'integer' THEN 'INT' ELSE upper(typeof($stored)) END";
 
         return "CASE WHEN $conforms THEN $stored ELSE "
@@ -130,7 +130,7 @@ final class ColumnStorage
      */
     public function conforms(string $stored, string $declaredType): ?string
     {
-        $storage = match (strtoupper(trim($declaredType))) {
+        $storage = match (strtoupper(trim($declaredType, " \n\r\t\v\x00"))) {
             'INT', 'INTEGER' => 'integer',
             'REAL' => 'real',
             'TEXT' => 'text',

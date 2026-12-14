@@ -33,7 +33,7 @@ enum Affinity: string
         if ($type === null) {
             return self::Blob;
         }
-        if ($type->strict && strcasecmp(trim($type->nativeType), 'ANY') === 0) {
+        if ($type->strict && strcasecmp(trim($type->nativeType, " \n\r\t\v\x00"), 'ANY') === 0) {
             return self::Blob;
         }
 
@@ -50,7 +50,7 @@ enum Affinity: string
         return match (true) {
             str_contains($type, 'INT') => self::Integer,
             str_contains($type, 'CHAR'), str_contains($type, 'CLOB'), str_contains($type, 'TEXT') => self::Text,
-            str_contains($type, 'BLOB'), trim($type) === '' => self::Blob,
+            str_contains($type, 'BLOB'), trim($type, " \n\r\t\v\x00") === '' => self::Blob,
             str_contains($type, 'REAL'), str_contains($type, 'FLOA'), str_contains($type, 'DOUB') => self::Real,
             default => self::Numeric,
         };

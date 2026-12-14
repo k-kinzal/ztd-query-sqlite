@@ -17,7 +17,7 @@ final class SqliteColumnTypeMapper
      */
     public function map(string $nativeType): ColumnDeclaration
     {
-        $normalized = strtoupper(trim($nativeType));
+        $normalized = strtoupper(trim($nativeType, " \n\r\t\v\x00"));
 
         $family = match (true) {
             in_array($normalized, ['BOOLEAN', 'BOOL'], true) => ColumnTypeFamily::BOOLEAN,

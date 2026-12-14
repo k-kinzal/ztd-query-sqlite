@@ -73,7 +73,7 @@ final class CheckExpressions
                 $current = null;
             } elseif (in_array($node->name, ['ccons', 'tcons'], true) && $first?->name === 'CONSTRAINT') {
                 $nm = $node->find('nm')[0] ?? null;
-                $current = $nm === null ? null : self::dequoted(trim($nm->toString()));
+                $current = $nm === null ? null : self::dequoted(trim($nm->toString(), " \n\r\t\v\x00"));
             } elseif (in_array($node->name, ['ccons', 'tcons'], true) && $first?->name === 'CHECK') {
                 $names[] = $current;
             }

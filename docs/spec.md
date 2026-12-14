@@ -195,7 +195,7 @@ SQLite does not have a `TRUNCATE TABLE` statement. Use `DELETE FROM table` (with
 
 ZTD manages DDL virtually within SchemaRegistry. Physical database schema is never modified.
 
-Grammar rules: SQLite has 14 DDL-related `cmd` alternatives covering tables, indexes, views, triggers, and virtual tables. Only table-related DDL is rewritten; all other DDL is unsupported.
+Grammar rules: SQLite has 14 DDL-related `cmd` alternatives covering tables, indexes, views, triggers, and virtual tables. Only table-related DDL is rewritten, including `CREATE VIRTUAL TABLE ... USING fts5(...)`; all other DDL is unsupported.
 
 ### CREATE TABLE (cmd -> create_table create_table_args)
 
@@ -213,6 +213,19 @@ Grammar rules: SQLite has 14 DDL-related `cmd` alternatives covering tables, ind
 
 **Unsupported Syntax:**
 - `CREATE TABLE ... AS SELECT ...` - Not handled (grammar supports it via `create_table_args`, but mutation resolver does not implement it)
+
+### CREATE VIRTUAL TABLE (cmd -> create_vtab LP vtabarglist RP)
+
+| Mode | Behavior |
+|------|----------|
+| Rewrite | Register an FTS5 table in SchemaRegistry |
+
+Only the module of a virtual table knows its columns. ZTD reads them for FTS5 only: each argument that is not an option (`name = value`) names a TEXT column, optionally followed by `UNINDEXED`. A full-text match on a shadowed FTS5 table (`table MATCH 'query'`, `table = 'query'`, `column MATCH 'query'`) is evaluated over the shadow rows as a case-insensitive containment test of the query text.
+
+**Unsupported Syntax:** refused as not simulated, before any check that the table exists:
+- `CREATE VIRTUAL TABLE ... USING module(...)` for any module other than FTS5, such as FTS3, FTS4 or R-Tree, and for a module SQLite does not have
+- `CREATE VIRTUAL TABLE ... USING fts5(...)` with no column, or with an argument that is neither a column nor an option
+- `CREATE VIRTUAL TABLE ...` without a module argument list
 
 ### ALTER TABLE (cmd -> ALTER TABLE ...)
 
@@ -401,13 +414,13 @@ The following table maps all 40 `cmd` alternatives to their ZTD handling mode:
 | 37 | `ALTER TABLE fullname DROP kwcolumn_opt nm` | `ALTER TABLE ... DROP [COLUMN] ...` | **Rewrite** | DDL |
 | 38 | `ALTER TABLE fullname RENAME kwcolumn_opt nm TO nm` | `ALTER TABLE ... RENAME [COLUMN] ... TO ...` | **Rewrite** | DDL |
 | 39 | `create_vtab` | `CREATE VIRTUAL TABLE ...` | Unsupported | DDL |
-| 40 | `create_vtab LP vtabarglist RP` | `CREATE VIRTUAL TABLE ... USING module(args)` | Unsupported | DDL |
+| 40 | `create_vtab LP vtabarglist RP` | `CREATE VIRTUAL TABLE ... USING module(args)` | **Rewrite** for FTS5, Unsupported for any other module | DDL |
 
 **Additional:** `explain` rule wraps `cmd`:
 | | `EXPLAIN cmd` | `EXPLAIN ...` | Unsupported | Utility |
 | | `EXPLAIN QUERY PLAN cmd` | `EXPLAIN QUERY PLAN ...` | Unsupported | Utility |
 
-**Summary:** 13 Rewrite + 0 Ignored + 27 Unsupported = 40 total (+ 2 EXPLAIN wrappers).
+**Summary:** 14 Rewrite (#40 for FTS5 only) + 0 Ignored + 26 Unsupported = 40 total (+ 2 EXPLAIN wrappers).
 
 ---
 
@@ -736,7 +749,7 @@ When an unsupported SQL statement is executed, behavior depends on configuration
 10. **No stored procedures / functions** - SQLite has no server-side programming.
 11. **Triggers** - Not simulated.
 12. **Type affinity** - A BLOB whose bytes are valid text is read back as text (see [Column Affinity](#column-affinity)).
-13. **Virtual tables** - FTS, R-Tree, and other virtual table modules are unsupported.
+13. **Virtual tables** - Only FTS5 tables are simulated (see [CREATE VIRTUAL TABLE](#create-virtual-table-cmd---create_vtab-lp-vtabarglist-rp)). FTS3, FTS4, R-Tree and other modules are refused as not simulated.
 
 ---
 
@@ -746,6 +759,6 @@ When an unsupported SQL statement is executed, behavior depends on configuration
 2. **SQL as Pure Functions** - Input (fixtures) and output (query results) only, no side effects
 3. **Real Database Engine** - Uses actual SQLite database for SQL parsing, type inference, and query execution
 4. **CTE-Based Isolation** - Tables are shadowed with CTEs, not mocked
-5. **Simplicity** - Complex features (triggers, views, virtual tables) are out of scope
+5. **Simplicity** - Complex features (triggers, views, virtual tables other than FTS5) are out of scope
 6. **Type Conversion by Affinity** - Written values are converted by the column affinity SQLite reads from the declared type
 7. **Result Select over RETURNING** - Consistent cross-platform approach; does not rely on SQLite 3.35+ `RETURNING`

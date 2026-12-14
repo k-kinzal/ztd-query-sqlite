@@ -38,6 +38,8 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementText::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementTokens::class)]
 #[UsesClass(\ZtdQuery\Exception\TableAlreadyExistsException::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Create\Fts5Table::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\TokenDecoder::class)]
 final class TableMutationResolverTest extends TestCase
 {
     public function testResolveCreateTable(): void
@@ -45,6 +47,42 @@ final class TableMutationResolverTest extends TestCase
         $resolver = new TableMutationResolver(new TableDefinitionRegistry(), new SqliteSchemaParser());
         $mutation = AnalyzedSql::resolveCreateTable($resolver, 'CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)');
         self::assertInstanceOf(CreateTableMutation::class, $mutation);
+    }
+
+    public function testResolveCreateTableDefinesAnFts5Table(): void
+    {
+        $resolver = new TableMutationResolver(new TableDefinitionRegistry(), new SqliteSchemaParser());
+        $mutation = AnalyzedSql::resolveCreateTable($resolver, 'CREATE VIRTUAL TABLE docs USING fts5(title, body)');
+        self::assertInstanceOf(CreateTableMutation::class, $mutation);
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function providerVirtualTablesZtdCannotDefine(): array
+    {
+        return [
+            'unknown module' => ["CREATE VIRTUAL TABLE 'text' USING 'text'"],
+            'unknown module with arguments' => ['CREATE VIRTUAL TABLE v USING nosuchmodule(a, b)'],
+            'fts4' => ['CREATE VIRTUAL TABLE v USING fts4(a)'],
+            'rtree' => ['CREATE VIRTUAL TABLE v USING rtree(id, x0, x1)'],
+            'fts5 without columns' => ["CREATE VIRTUAL TABLE v USING fts5(tokenize = 'porter')"],
+            'fts5 with an argument it cannot read' => ['CREATE VIRTUAL TABLE v USING fts5(a b c)'],
+            'existing name' => ['CREATE VIRTUAL TABLE users USING rtree(id, x0, x1)'],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('providerVirtualTablesZtdCannotDefine')]
+    public function testResolveCreateTableRefusesAVirtualTableItCannotDefineAsNotSimulated(string $sql): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('users', new TableDefinition(['id'], ['id' => 'INTEGER'], ['id'], ['id'], []));
+        try {
+            AnalyzedSql::resolveCreateTable(new TableMutationResolver($registry, new SqliteSchemaParser()), $sql);
+            self::fail('The virtual table was not refused.');
+        } catch (\ZtdQuery\Exception\UnsupportedSqlException $refusal) {
+            self::assertTrue($refusal->isNotSimulated());
+        }
     }
 
     public function testResolveCreateTableAlreadyExistsThrows(): void

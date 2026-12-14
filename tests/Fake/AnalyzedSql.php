@@ -114,6 +114,7 @@ final class AnalyzedSql
      * Resolves a CREATE TABLE as the mutation resolver receives it.
      *
      * @throws InvalidStatementException When the resolver refuses the table.
+     * @throws \ZtdQuery\Exception\UnsupportedSqlException When the resolver refuses a virtual table as not simulated.
      */
     public static function resolveCreateTable(TableMutationResolver $resolver, string $sql): ShadowMutation
     {

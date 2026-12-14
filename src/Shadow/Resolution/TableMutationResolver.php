@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ZtdQuery\Platform\Sqlite\Shadow\Resolution;
 
 use SqlSemantics\Platform\Sqlite\Statement;
+use SqlSemantics\RelationKind;
 use SqlSemantics\Schema\ColumnDeclaration;
 use SqlSemantics\Schema\SchemaEffect;
 use ZtdQuery\Exception\Database\DatabaseError;
@@ -44,11 +45,20 @@ final class TableMutationResolver
      * (https://www.sqlite.org/gencol.html, "Every table must have at least one non-generated column"). The analysis
      * binds such a table without difficulty; whether SQLite builds it is ZTD's question, so ZTD refuses it here.
      *
+     * Only the module of a virtual table knows its columns, and ZTD reads them only for FTS5. Any other virtual table,
+     * of another module or with arguments ZTD cannot read, is refused as not simulated: registering nothing and
+     * reporting success would leave a table the server would have created, or refused, missing from the session.
+     *
+     * @throws UnsupportedSqlException When the statement creates a virtual table ZTD cannot define.
      * @throws TableAlreadyExistsException When the table exists and the statement does not say IF NOT EXISTS.
      * @throws InvalidStatementException When every column of the table is generated.
      */
     public function resolveCreateTable(SchemaEffect $effect, string $sql): ShadowMutation
     {
+        $definition = $this->schemaParser->parse($sql);
+        if ($definition === null && $effect->declaration?->kind === RelationKind::VirtualTable) {
+            throw UnsupportedSqlException::notSimulated($sql);
+        }
         $columns = $effect->declaration->columns ?? [];
         if ($columns !== [] && array_filter($columns, static fn (ColumnDeclaration $column): bool => !$column->generated) === []) {
             throw new InvalidStatementException($sql, 'no_stored_column', 'A table needs at least one column that is not generated.', new DatabaseError('HY000', 1, 'must have at least one non-generated column'));
@@ -58,7 +68,7 @@ final class TableMutationResolver
             throw new TableAlreadyExistsException($sql, $tableName);
         }
 
-        return new CreateTableMutation($tableName, $this->schemaParser->parse($sql), $this->registry, $sql, $effect->conditional);
+        return new CreateTableMutation($tableName, $definition, $this->registry, $sql, $effect->conditional);
     }
 
     /**

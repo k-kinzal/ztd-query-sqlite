@@ -20,6 +20,7 @@ use ZtdQuery\Exception\DuplicateKeyException;
 use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\NotNullViolationException;
 use ZtdQuery\Exception\UnknownSchemaException;
+use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\ResultColumnTypeResolver;
 use ZtdQuery\Platform\Sqlite\SqlitePlatform;
 use ZtdQuery\QueryExecutor;
@@ -30,9 +31,17 @@ use ZtdQuery\Rewrite\QueryKind;
  * Checks rows (including multiplicity and NULL), affected counts, rejection reasons,
  * subsequent table reads, and physical isolation, including on rejected statements.
  * Unordered row bags are compared; result ordering is outside this target's contract.
+ * A refusal of a statement ZTD never simulates, such as one of a kind it does not simulate, is accepted whatever the
+ * server does, as long as it leaves the session's tables as the fixtures left them; every other outcome must equal the
+ * server's.
  */
 final class BehaviorTarget implements ConnectionInterface
 {
+    /**
+     * The outcome of ZTD refusing a statement it never simulates, which no native outcome can equal.
+     */
+    public const REFUSED_NOT_SIMULATED = ['error', 'refused-not-simulated'];
+
     private PDO $physical;
 
     /**
@@ -82,6 +91,7 @@ final class BehaviorTarget implements ConnectionInterface
         $native = $this->database('reference');
         $native->exec($fixtures);
         $native->exec('UPDATE items SET value = value WHERE 0 = 1');
+        $initial = $this->tables($native);
         $expected = $this->native($native, $sql);
         $state = $this->tables($native);
         $native = null;
@@ -98,10 +108,12 @@ final class BehaviorTarget implements ConnectionInterface
             $this->execute($executor, $fixtures);
             $this->physical->exec('UPDATE items SET value = value WHERE 0 = 1');
             $actual = $this->virtual($executor, $sql);
-            if (!$stable) {
+            $refused = $actual === self::REFUSED_NOT_SIMULATED;
+            if ($refused) {
+                $state = $initial;
+            } elseif (!$stable) {
                 return;
-            }
-            if ($expected !== $actual) {
+            } elseif ($expected !== $actual) {
                 throw new Error($context . "\nNative and ZTD outcomes differ.\nExpected: " . var_export($expected, true) . "\nActual: " . var_export($actual, true));
             }
             foreach (array_unique(['items', ...array_keys($state)]) as $table) {
@@ -181,10 +193,14 @@ final class BehaviorTarget implements ConnectionInterface
     /**
      * Compare narrowly identified domain failures; every other native error keeps its identity.
      * Unknown ZTD rejections retain their exception class and message and cannot match native errors.
+     * A refusal of a statement ZTD never simulates is named apart, so that verify() can accept it without comparing it.
      */
     public function rejection(Throwable $failure): string
     {
         for ($cause = $failure; $cause !== null; $cause = $cause->getPrevious()) {
+            if ($cause instanceof UnsupportedSqlException && $this->isNotSimulated($cause)) {
+                return self::REFUSED_NOT_SIMULATED[1];
+            }
             if ($cause instanceof DuplicateKeyException) {
                 return 'unique';
             }
@@ -235,6 +251,14 @@ final class BehaviorTarget implements ConnectionInterface
             }
         }
         return $failure::class . ':' . $failure->getMessage();
+    }
+
+    /**
+     * Answers whether ZTD refused a statement it never simulates, whatever the statement says.
+     */
+    public function isNotSimulated(UnsupportedSqlException $refusal): bool
+    {
+        return $refusal->isNotSimulated();
     }
 
     /**

@@ -533,6 +533,19 @@ In a `STRICT` table, a value that is not of the declared type after conversion (
 A column declared `ANY` keeps every value as it is given. The message is raised from the generated SELECT and reported
 as SQLite reports it, with SQLSTATE `23000` and driver code 19.
 
+A value refused on any row fails the whole statement, including when it is not the first row of a multi-row `INSERT`,
+`INSERT ... SELECT`, `UPDATE` or upsert. The statement is reported as failed in every PDO error mode (an exception, a
+warning, or `false` with `errorInfo()`), and the session keeps none of the rows the statement wrote.
+
+Two orderings differ from SQLite:
+
+- SQLite checks whether the `INTEGER PRIMARY KEY` of a rowid table is already taken before it checks the types, and
+  checks `UNIQUE` indexes after. A row whose rowid is taken is therefore never type-checked when `OR IGNORE`,
+  `ON CONFLICT DO NOTHING` or `DO UPDATE` resolves the conflict, and otherwise fails with
+  `UNIQUE constraint failed: t.id`. ZTD checks the types first, so it refuses such a row with the type error.
+- Inside an explicit transaction, SQLite may keep the rows a multi-row `UPDATE` changed before a row it refuses, when
+  the type check is the only check the statement can fail. ZTD keeps none of them.
+
 The generated columns of a `STRICT` table, `VIRTUAL` or `STORED`, are computed when a row is written, over the
 values the row stores, and refused in the same way when the column cannot store the value. This holds for the row an
 INSERT writes, the row an UPDATE leaves, and the row the `DO UPDATE` of an upsert leaves. A column added to a

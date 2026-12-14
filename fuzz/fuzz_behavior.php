@@ -8,7 +8,12 @@
  * Default mode uses the exact sql-faker byte decoder and unconstrained statement root.
  * ZTD_FUZZ_FIXTURES=1 constrains DML table/column roles through Plan for populated fixtures;
  * use a separate corpus for this mode. SQLFAKER_COVERAGE=0 disables coverage recording.
- * Native errors are compared with ZTD rejections, never discarded by an allowlist.
+ * Every native outcome, errors included, is compared with ZTD's; no native error is discarded by an allowlist.
+ * The one ZTD outcome not compared is a refusal of a statement ZTD never simulates (UnsupportedSqlException::
+ * isNotSimulated(), e.g. a statement kind such as GRANT or CREATE VIEW), the documented contract for such statements;
+ * it must still leave the physical database unchanged and the session's tables as the fixtures left them. Every other
+ * refusal, such as unsupported syntax in a simulated statement kind, unparseable SQL or several statements, is
+ * compared with the native outcome and fails.
  */
 
 declare(strict_types=1);

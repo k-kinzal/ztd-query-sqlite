@@ -13,7 +13,9 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use ZtdQuery\Config\ZtdConfig;
 use ZtdQuery\Connection\ConnectionInterface;
+use ZtdQuery\Connection\Exception\DatabaseException;
 use ZtdQuery\Connection\StatementInterface;
+use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\Sqlite\Connection\Parameter\SqlitePdoParameterBindingCompiler;
 use ZtdQuery\Platform\Sqlite\Connection\Result\SqlitePdoResultColumnTypeResolver;
 use ZtdQuery\Platform\Sqlite\Rewrite\SqliteQueryGuard;
@@ -307,6 +309,10 @@ final class SqlitePlatformTest extends TestCase
         yield '#1174 WITH name AS ( VALUES ( id ) ) , name AS ( VALUES ( label ) ) REPLACE INTO items VALUES ( id )' => ['WITH name AS ( VALUES ( id ) ) , name AS ( VALUES ( label ) ) REPLACE INTO items VALUES ( id )'];
         yield '#1189 WITH name AS ( VALUES ( value ) ) , name AS ( VALUES ( id ) ) REPLACE INTO items VALUES ( id )' => ['WITH name AS ( VALUES ( value ) ) , name AS ( VALUES ( id ) ) REPLACE INTO items VALUES ( id )'];
         yield '#1500 WITH RECURSIVE name AS ( VALUES ( label ) ) , name AS ( VALUES ( id ) ) VALUES ( id )' => ['WITH RECURSIVE name AS ( VALUES ( label ) ) , name AS ( VALUES ( id ) ) VALUES ( id )'];
+        yield '#503 ATTACH refused for its kind where SQLite rejects the token' => ['ATTACH 1_0 AS ?1'];
+        yield '#809 ATTACH refused for its kind where SQLite attaches' => ['ATTACH ?1 & ?1 AS ?1'];
+        yield '#992 ANALYZE refused for its kind' => ['ANALYZE'];
+        yield '#1188 CREATE VIEW refused for its kind' => ["CREATE VIEW 'text' AS WITH 'text' AS ( VALUES ( ?1 ) ) VALUES ( ?1 ) , ( ?1 )"];
     }
 
     #[DataProvider('providerFuzzFindings')]
@@ -318,5 +324,15 @@ final class SqlitePlatformTest extends TestCase
         self::assertTrue(is_dir($scratch) || mkdir($scratch, 0777, true));
 
         (new BehaviorTarget($scratch))->verify($sql, '');
+    }
+
+    #[CoversNothing]
+    public function testFuzzTargetNamesOnlyARefusalOfWhatZtdNeverSimulatesApart(): void
+    {
+        $target = new BehaviorTarget(sys_get_temp_dir());
+
+        self::assertSame(BehaviorTarget::REFUSED_NOT_SIMULATED[1], $target->rejection(DatabaseException::refusing(UnsupportedSqlException::notSimulated('ANALYZE'))));
+        self::assertNotSame(BehaviorTarget::REFUSED_NOT_SIMULATED[1], $target->rejection(DatabaseException::refusing(new UnsupportedSqlException('SELECT 1; SELECT 2', 'Multi-statement'))));
+        self::assertNotSame(BehaviorTarget::REFUSED_NOT_SIMULATED[1], $target->rejection(DatabaseException::refusing(new UnsupportedSqlException('SELECT', 'Empty or unparseable'))));
     }
 }

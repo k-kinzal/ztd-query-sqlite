@@ -57,6 +57,8 @@ use ZtdQuery\Shadow\ShadowTableState;
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementText::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementTokens::class)]
 #[UsesClass(\ZtdQuery\Exception\TableAlreadyExistsException::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Write\SqliteNotNullRequirement::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Write\SqliteWritePolicy::class)]
 final class SqliteMutationResolverTest extends TestCase
 {
     public function testResolveInsert(): void

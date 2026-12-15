@@ -25,6 +25,9 @@ use ZtdQuery\Shadow\ShadowStore;
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\SqliteStatementAnalyzer::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementText::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Sql\Analysis\StatementTokens::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Write\SqliteNotNullRequirement::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Write\SqliteRowCounting::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Write\SqliteWritePolicy::class)]
 final class InsertMutationResolverTest extends TestCase
 {
     public function testResolveInsertInsert(): void

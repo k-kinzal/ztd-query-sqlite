@@ -67,6 +67,9 @@ use ZtdQuery\Rewrite\QueryKind;
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Projection\InsertProjection::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Projection\UpsertProjection::class)]
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Schema\Create\DeclaredTable::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Write\ReplaceDefaults::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Write\SqliteNotNullRequirement::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Write\SqliteWritePolicy::class)]
 final class StatementRewriterTest extends TestCase
 {
     public function testRewriteStatementUsesShadowRowsForReads(): void

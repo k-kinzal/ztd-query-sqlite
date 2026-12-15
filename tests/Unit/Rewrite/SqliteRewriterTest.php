@@ -93,6 +93,9 @@ use ZtdQuery\Shadow\ShadowTableState;
 #[UsesClass(\ZtdQuery\Platform\Sqlite\Rewrite\Error\SqliteErrors::class)]
 #[UsesClass(\ZtdQuery\Exception\Database\DatabaseError::class)]
 #[UsesClass(\ZtdQuery\Exception\NotNullViolationException::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Write\ReplaceDefaults::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Write\SqliteNotNullRequirement::class)]
+#[UsesClass(\ZtdQuery\Platform\Sqlite\Shadow\Write\SqliteWritePolicy::class)]
 final class SqliteRewriterTest extends \PHPUnit\Framework\TestCase
 {
     public function testSelectReturnsReadKind(): void

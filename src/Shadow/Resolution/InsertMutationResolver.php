@@ -9,6 +9,7 @@ use SqlSemantics\Clause\UpsertAction;
 use SqlSemantics\Platform\Sqlite\Statement;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\Sqlite\Shadow\Mutation\Upsert\UpsertExpressions;
+use ZtdQuery\Platform\Sqlite\Shadow\Write\SqliteWritePolicy;
 use ZtdQuery\Schema\Key\CandidateKeySet;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\Mutation\Row\InsertMutation;
@@ -44,7 +45,7 @@ final class InsertMutationResolver
         $definition = $this->registry->get($tableName);
         $primaryKeys = $definition !== null ? $definition->primaryKeys : [];
         if ($insert->isReplace) {
-            return new ReplaceMutation($tableName, $primaryKeys, $definition?->candidateKeys());
+            return new ReplaceMutation($tableName, $primaryKeys, $definition?->candidateKeys(), SqliteWritePolicy::of($tableName, $definition, $sql));
         }
         if ($insert->upsert !== null) {
             return $this->resolveUpsert($statement, $insert, $tableName, $sql);
@@ -59,6 +60,7 @@ final class InsertMutationResolver
             validateConstraints: true,
             candidateKeys: $definition?->candidateKeys(),
             leavesOutBrokenRows: $insert->ignore,
+            policy: SqliteWritePolicy::of($tableName, $definition, $sql),
         );
     }
 
@@ -78,7 +80,7 @@ final class InsertMutationResolver
         $primaryKeys = $definition !== null ? $definition->primaryKeys : [];
         $candidateKeys = $this->candidateKeys($insert, $tableName);
         if ($upsert === null || $upsert->action === UpsertAction::DoNothing || $upsert->assignments === []) {
-            return new InsertMutation($tableName, $primaryKeys, true, $definition, $sql, true, $candidateKeys, leavesOutBrokenRows: $insert->ignore);
+            return new InsertMutation($tableName, $primaryKeys, true, $definition, $sql, true, $candidateKeys, leavesOutBrokenRows: $insert->ignore, policy: SqliteWritePolicy::of($tableName, $definition, $sql));
         }
         $databaseEvaluated = $candidateKeys !== null && $candidateKeys->keys() !== [];
         $expressions = new UpsertExpressions($statement, $tableName, $sql);
@@ -109,6 +111,7 @@ final class InsertMutationResolver
             tableDefinition: $definition,
             sql: $sql,
             leavesOutBrokenProposals: $insert->ignore,
+            policy: SqliteWritePolicy::of($tableName, $definition, $sql),
         );
     }
 

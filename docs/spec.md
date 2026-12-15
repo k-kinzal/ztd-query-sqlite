@@ -702,10 +702,14 @@ The database only runs the SELECT a write is turned into, so ZTD checks the rows
 | `UPDATE` | NOT NULL, primary key and every UNIQUE constraint, row by row | `NotNullViolationException`, `DuplicateKeyException` |
 | `ON CONFLICT (target) DO NOTHING` | A row conflicting on the target is skipped; NOT NULL and every other key still apply | `NotNullViolationException`, `DuplicateKeyException` |
 | `ON CONFLICT (target) DO UPDATE` | A row that conflicts on nothing the target names is inserted and checked like an `INSERT`; the updated row must not repeat any key another row holds | `NotNullViolationException`, `DuplicateKeyException` |
+| `INSERT OR IGNORE` | A row that breaks NOT NULL or repeats a key is left out | - |
+| `INSERT OR REPLACE`, `REPLACE` | The rows a row would collide with on a key are deleted, one row after another, so a later row of the statement replaces an earlier one; a NULL in a NOT NULL column with a default is written as the default, and one in a column without a default is refused | `NotNullViolationException` |
 | `UPDATE OR IGNORE` | A row that breaks any of these is left unchanged and not counted | - |
 | `UPDATE OR REPLACE` | The rows a row would collide with on a key are deleted; a NULL in a NOT NULL column without a default is refused, and one with a default is unsupported | `NotNullViolationException`, `UnsupportedSqlException` |
 
 The conflict target picks the one key a conflict is resolved on; a row colliding on any other key is refused, as SQLite refuses it. `OR ABORT`, `OR FAIL` and `OR ROLLBACK` refuse the statement and leave every row as it was, though SQLite keeps the rows `OR FAIL` changed before the failing one. Which primary keys take NULL is described in [Primary Keys and NULL](#primary-keys-and-null).
+
+The affected row count is the count SQLite's `changes()` gives: each row a statement inserts, writes by REPLACE or updates through `ON CONFLICT DO UPDATE` counts once, whether the update changes the row or not. The rows a REPLACE deletes to make room for a row are not counted, and neither are the rows `OR IGNORE` or `DO NOTHING` leaves out.
 
 An `UPDATE` is checked row by row, in the order the rows are read back, as SQLite checks it: each row is compared with the table as the rows before it left it, so `UPDATE t SET id = id + 1` is refused when a row takes a key that a later row still holds, while `UPDATE t SET id = id - 1` is accepted. The row being updated is found by the row key it had, so it never collides with itself. A refused statement leaves every row as it was.
 

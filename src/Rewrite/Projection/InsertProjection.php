@@ -10,6 +10,7 @@ use SqlSemantics\Span;
 use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\Sqlite\Rewrite\Shadow\ShadowRelations;
+use ZtdQuery\Platform\Sqlite\Shadow\Write\ReplaceDefaults;
 use ZtdQuery\Platform\Sqlite\Sql\Analysis\SourceText;
 use ZtdQuery\Platform\Sqlite\Sql\SqliteIdentifierQuoter;
 use ZtdQuery\Rewrite\InsertRowProjectionPlanner;
@@ -29,6 +30,9 @@ use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
  * (https://www.sqlite.org/lang_createtable.html#rowid). Whether the value is NULL is only known as the row is
  * computed, so the rows carry their position and the rowid is chosen over them ({@see RowidSequence}).
  *
+ * Under the REPLACE conflict resolution SQLite writes the default of a NOT NULL column in place of a NULL written to
+ * it ({@see ReplaceDefaults}), so a value written to such a column is read through its default.
+ *
  * @visibility ZtdQuery\Platform\Sqlite
  */
 final class InsertProjection
@@ -38,11 +42,15 @@ final class InsertProjection
     private SqliteIdentifierQuoter $quoter;
 
     /**
-     * Binds the shadowed relations and the identity allocator.
+     * Binds the shadowed relations, the identity allocator, and the columns whose default the write writes in place of
+     * a NULL.
+     *
+     * @param list<string> $defaultedOnNull NOT NULL columns with a default that the write fills in place of a NULL
      */
     public function __construct(
         private ShadowRelations $relations,
         private ShadowIdentityAllocator $identities,
+        private array $defaultedOnNull = [],
     ) {
         $this->quoter = new SqliteIdentifierQuoter();
     }
@@ -121,13 +129,30 @@ final class InsertProjection
         $generated = $this->identities->allocateMissing($table, $strategies, array_keys($provided), $existing);
         $selects = [];
         foreach ((new InsertRowProjectionPlanner())->plan($tableColumns, $provided, $defaults, $generated) as $projection) {
-            $expression = $projection->providedExpression()
+            $provided = $projection->providedExpression();
+            $expression = ($provided === null ? null : $this->defaulted($projection->targetColumn(), $provided, $defaults))
                 ?? $projection->defaultExpressionValue()
                 ?? ($projection->generatedIdentityValue() !== null ? (string) $projection->generatedIdentityValue() : 'NULL');
             $selects[] = $expression . ' AS ' . $this->quoter->quote($projection->targetColumn());
         }
 
         return 'SELECT ' . implode(', ', $selects);
+    }
+
+    /**
+     * Returns the expression a written value is stored as: the column's default in place of a NULL, for a column the
+     * write fills, else the value.
+     *
+     * @param array<string, string> $defaults Column => its default expression
+     *
+     * @example
+     *     (new \ZtdQuery\Platform\Sqlite\Rewrite\Projection\InsertProjection(new \ZtdQuery\Platform\Sqlite\Rewrite\Shadow\ShadowRelations([]), new \ZtdQuery\Rewrite\ShadowIdentityAllocator(), ['d']))->defaulted('d', '?', ['d' => '7']) // => 'COALESCE(?, 7)'
+     */
+    public function defaulted(string $column, string $expression, array $defaults): string
+    {
+        $default = $defaults[$column] ?? null;
+
+        return $default !== null && in_array($column, $this->defaultedOnNull, true) ? "COALESCE($expression, $default)" : $expression;
     }
 
     /**
@@ -173,7 +198,7 @@ final class InsertProjection
             $index = $projection->sourceIndex();
             $start = $projection->generatedIdentityStart();
             $expression = match (true) {
-                $index !== null => $this->quoter->quote('__ztd_insert_' . $index),
+                $index !== null => $this->defaulted($projection->targetColumn(), $this->quoter->quote('__ztd_insert_' . $index), $defaults),
                 $start !== null => $start . ' + ROW_NUMBER() OVER () - 1',
                 default => $projection->defaultExpressionValue() ?? 'NULL',
             };

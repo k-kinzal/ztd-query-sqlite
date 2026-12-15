@@ -24,6 +24,7 @@ use ZtdQuery\Platform\Sqlite\Rewrite\Shadow\ShadowRelations;
 use ZtdQuery\Platform\Sqlite\Shadow\Mutation\Table\AlterTableMutation;
 use ZtdQuery\Platform\Sqlite\Shadow\Resolution\ConflictTargetKeys;
 use ZtdQuery\Platform\Sqlite\Shadow\SqliteMutationResolver;
+use ZtdQuery\Platform\Sqlite\Shadow\Write\ReplaceDefaults;
 use ZtdQuery\Platform\Sqlite\Sql\Analysis\SourceText;
 use ZtdQuery\Platform\Sqlite\Sql\Analysis\SqliteStatementAnalyzer;
 use ZtdQuery\Platform\Sqlite\Sql\SqliteIdentifierQuoter;
@@ -158,7 +159,9 @@ final class StatementRewriter
     public function insert(Statement $statement, InsertClause $insert, ShadowRelations $relations, SourceText $source, string $sql): WriteSelect
     {
         $this->identities->beginProjection();
-        $select = (new Projection\InsertProjection($relations, $this->identities))->of($insert, $source, $sql);
+        $target = $relations->name($insert->target->name->name) ?? $insert->target->name->name;
+        $defaulted = (new ReplaceDefaults())->columns($this->registry->get($target), $insert->isReplace);
+        $select = (new Projection\InsertProjection($relations, $this->identities, $defaulted))->of($insert, $source, $sql);
         if ($insert->upsert === null) {
             return $select;
         }

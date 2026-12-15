@@ -110,6 +110,16 @@ final class InsertProjectionTest extends TestCase
         (new InsertProjection(new ShadowRelations([]), new ShadowIdentityAllocator()))->fromQuery($insert, SourceText::of($statement), 'users', ['id'], ['id'], $sql);
     }
 
+    public function testDefaultedReadsAValueWrittenToAColumnTheWriteFillsThroughItsDefault(): void
+    {
+        $projection = new InsertProjection(new ShadowRelations([]), new ShadowIdentityAllocator(), ['d']);
+
+        self::assertSame(
+            ['COALESCE(?, 7)', '?', '?'],
+            [$projection->defaulted('d', '?', ['d' => '7']), $projection->defaulted('n', '?', ['n' => "'x'"]), $projection->defaulted('d', '?', [])],
+        );
+    }
+
     public function testDeclaredNamesNamesListedColumnsAsTheTableDeclaresThem(): void
     {
         $projection = new InsertProjection(new ShadowRelations([]), new ShadowIdentityAllocator());
